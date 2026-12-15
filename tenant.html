@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Student workspace — UIU Rent</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="workspace-shell">
+  <aside class="sidebar">
+    <div class="sidebar-top">
+      <a class="sidebar-brand" href="index.html">
+        <span class="sidebar-brand-mark"><img src="assets/3af8f048d057c647.svg" alt=""></span>
+        <span>UIU Rent</span>
+      </a>
+
+      <nav class="sidebar-nav" aria-label="Student workspace">
+        <span class="sidebar-group-label">STUDENT WORKSPACE</span>
+
+        <button type="button" class="sidebar-link active" data-tab="rental">
+          <img src="assets/7601c14ff6879994.svg" alt="" data-icon-active="assets/7601c14ff6879994.svg" data-icon-idle="assets/f1b6b74387717e0c.svg">
+          <span>My rental</span>
+        </button>
+
+        <button type="button" class="sidebar-link" data-tab="rent-posts">
+          <img src="assets/815732e6d5b1ad61.svg" alt="" data-icon-active="assets/c88efa9d722519b8.svg" data-icon-idle="assets/815732e6d5b1ad61.svg">
+          <span>Rent posts</span>
+        </button>
+
+        <button type="button" class="sidebar-link" data-tab="maintenance">
+          <img src="assets/3763f50c543fdac9.svg" alt="" data-icon-active="assets/73d285dc4756fdcf.svg" data-icon-idle="assets/3763f50c543fdac9.svg">
+          <span>Maintenance &amp; messages</span>
+        </button>
+
+        <a class="sidebar-link" href="index.html">
+          <img src="assets/df5ba1d2ae15affe.svg" alt="">
+          <span>Explore listings</span>
+        </a>
+
+        <a class="sidebar-link" href="login.html">
+          <img src="assets/4115004d9ca35710.svg" alt="">
+          <span>Switch workspace</span>
+        </a>
+      </nav>
+    </div>
+
+    <div class="sidebar-account">
+      <span class="avatar-lime">TN</span>
+      <div class="sidebar-account-meta">
+        <strong>Tania Noor</strong>
+        <span>Student</span>
+      </div>
+    </div>
+  </aside>
+
+  <div class="workspace-main">
+    <header class="workspace-header">
+      <p class="workspace-breadcrumb" id="workspace-breadcrumb">Workspace  /  My rental</p>
+      <span class="pill pill-mint pill-sm">Verified student</span>
+    </header>
+
+    <main class="workspace-content" id="student-content"></main>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    (function () {
+      let state = UIURent.loadState();
+      const isPreview = UIURent.getQueryParam('preview') === '1';
+      if (state.currentUser.role !== 'student' && !isPreview) {
+        window.location.href = 'login.html';
+        return;
+      }
+
+      let activeTab = UIURent.getQueryParam('tab') || 'rental';
+      if (['rental', 'rent-posts', 'maintenance'].indexOf(activeTab) === -1) activeTab = 'rental';
+
+      let propRating = 5;
+      let landlordRating = 5;
+      let rentPostImageDataUrl = '';
+      let maintenancePhotoDataUrl = '';
+
+      document.querySelector('a.sidebar-link[href="login.html"]').addEventListener('click', function () {
+        state.currentUser = { role: 'guest', name: 'Guest view', initials: 'GV', email: '' };
+        UIURent.saveState(state, 'logout');
+      });
+
+      function updateNavUI() {
+        document.querySelectorAll('.sidebar-link[data-tab]').forEach(function (btn) {
+          const isMatch = btn.dataset.tab === activeTab;
+          btn.classList.toggle('active', isMatch);
+          const img = btn.querySelector('img');
+          if (img && img.dataset.iconActive && img.dataset.iconIdle) {
+            img.src = isMatch ? img.dataset.iconActive : img.dataset.iconIdle;
+          }
+        });
+
+        const crumbMap = {
+          'rental': 'Workspace  /  My rental',
+          'rent-posts': 'Workspace  /  Rent posts',
+          'maintenance': 'Workspace  /  Maintenance & messages'
+        };
+        document.getElementById('workspace-breadcrumb').textContent = crumbMap[activeTab];
+      }
+
+      function renderRentalTab() {
+        const aug = state.payments.find(function (p) { return p.id === 'pay-aug'; }) || state.payments[0];
+        const isAugPaid = aug && aug.status === 'Paid';
+
+        const paidRows = state.payments.filter(function (p) { return p.status === 'Paid'; });
+
+        const latestRented = state.properties.find(function (p) { return p.status === 'Not available' && p.rentedBy === state.currentUser.name; });
+        const heroProp = latestRented || state.properties[0];
+
+        const root = document.getElementById('student-content');
+        root.innerHTML =
+          '<div class="page-heading">' +
+            '<div>' +
+              '<h1>My rental</h1>' +
+              '<p>Manage your tenancy, applications, and monthly rent.</p>' +
+            '</div>' +
+            '<a class="btn btn-outline btn-sm" href="index.html">Explore listings  ↗</a>' +
+          '</div>' +
+
+          '<section class="workspace-hero-card">' +
+            '<div class="workspace-hero-left">' +
+              '<span class="pill pill-lime pill-sm">ACTIVE TENANCY</span>' +
+              '<h2>' + UIURent.escapeHtml(heroProp.name) + '</h2>' +
+              '<p>' + UIURent.escapeHtml(heroProp.category + '  ·  ' + heroProp.distanceKm + ' km from UIU  ·  Landlord: ' + heroProp.landlord) + '</p>' +
+            '</div>' +
+            '<a class="btn btn-lime btn-sm" href="property.html?id=' + encodeURIComponent(heroProp.id) + '">View property  ↗</a>' +
+          '</section>' +
+
+          '<section class="two-col-student">' +
+            '<article class="panel-card">' +
+              '<div class="panel-head">' +
+                '<div>' +
+                  '<h3>' + UIURent.escapeHtml(aug ? aug.month : 'August rent') + '</h3>' +
+                  '<p>Due ' + UIURent.escapeHtml(aug ? aug.dueDateLong : '5 August 2026') + '</p>' +
+                '</div>' +
+              '</div>' +
+              '<p class="rent-big" style="font-size:34px;">' + UIURent.escapeHtml(UIURent.formatBDT(aug ? aug.amount : 8500)) + '</p>' +
+              '<div>' +
+                (isAugPaid
+                  ? '<span class="pill pill-mint pill-sm">Paid · ' + UIURent.escapeHtml(aug.paidDate || 'Today') + '</span>'
+                  : '<span class="pill pill-amber pill-sm">Awaiting payment</span>') +
+              '</div>' +
+              '<button type="button" class="btn btn-primary btn-sm btn-block" id="pay-rent-demo-btn"' + (isAugPaid ? ' disabled style="opacity:.65;cursor:default;"' : '') + '>' +
+                (isAugPaid ? 'August rent paid ✓' : 'Pay rent · Demo') +
+              '</button>' +
+              '<p class="metric-sub">Demo only. No money will be transferred.</p>' +
+            '</article>' +
+
+            '<article class="panel-card">' +
+              '<div class="panel-head">' +
+                '<div>' +
+                  '<h3>Payment history</h3>' +
+                  '<p>Download receipts for completed demo payments.</p>' +
+                '</div>' +
+              '</div>' +
+              '<table class="data-table">' +
+                '<thead><tr><th>MONTH</th><th>AMOUNT</th><th>STATUS</th><th>RECEIPT</th></tr></thead>' +
+                '<tbody>' +
+                  paidRows.map(function (p) {
+                    return (
+                      '<tr>' +
+                        '<td class="cell-strong">' + UIURent.escapeHtml(p.month) + '</td>' +
+                        '<td>' + UIURent.escapeHtml(UIURent.formatBDT(p.amount)) + '</td>' +
+                        '<td><span class="pill pill-mint pill-sm">Paid</span></td>' +
+                        '<td class="cell-action"><button type="button" class="link-action download-receipt-btn" data-id="' + UIURent.escapeHtml(p.id) + '">Download PDF ↓</button></td>' +
+                      '</tr>'
+                    );
+                  }).join('') +
+                '</tbody>' +
+              '</table>' +
+            '</article>' +
+          '</section>' +
+
+          '<section class="panel-card">' +
+            '<div class="panel-head">' +
+              '<div>' +
+                '<h3>My applications</h3>' +
+                '<p>Track responses to your rental requests.</p>' +
+              '</div>' +
+            '</div>' +
+            '<table class="data-table">' +
+              '<thead><tr><th>PROPERTY</th><th>SUBMITTED</th><th>MOVE-IN</th><th>STATUS</th></tr></thead>' +
+              '<tbody>' +
+                state.studentApplications.map(function (a) {
+                  let pillCls = 'pill-cream';
+                  if (a.status === 'Approved') pillCls = 'pill-mint';
+                  else if (a.status === 'Pending') pillCls = 'pill-amber';
+                  else if (a.status === 'Rejected') pillCls = 'pill-danger';
+                  return (
+                    '<tr>' +
+                      '<td class="cell-strong">' + UIURent.escapeHtml(a.propertyName) + '</td>' +
+                      '<td>' + UIURent.escapeHtml(a.submitted) + '</td>' +
+                      '<td>' + UIURent.escapeHtml(a.moveIn) + '</td>' +
+                      '<td><span class="pill ' + pillCls + ' pill-sm">' + UIURent.escapeHtml(a.status) + '</span></td>' +
+                    '</tr>'
+                  );
+                }).join('') +
+              '</tbody>' +
+            '</table>' +
+          '</section>';
+
+        const payBtn = document.getElementById('pay-rent-demo-btn');
+        if (payBtn && !isAugPaid) {
+          payBtn.addEventListener('click', function () {
+            UIURent.openModal(
+              '<div class="stack-5">' +
+                '<span class="modal-context">DEMO PAYMENT · AUGUST 2026</span>' +
+                '<h2 class="modal-title">Confirm demo payment</h2>' +
+                '<p class="modal-sub">Tania Noor · Bashundhara Garden Studio</p>' +
+              '</div>' +
+              '<div class="modal-payment-box">' +
+                '<div><strong>8,500 BDT</strong><span>Due 5 August 2026</span></div>' +
+                '<span class="pill pill-amber-alt pill-caps">Awaiting payment</span>' +
+              '</div>' +
+              '<p class="modal-sub" style="font-weight:400;">This records a demo rent transaction and generates your downloadable PDF receipt. No real money is transferred.</p>' +
+              '<div class="modal-actions">' +
+                '<button type="button" class="btn btn-outline btn-compact" id="cancel-pay-modal">Cancel</button>' +
+                '<button type="button" class="btn btn-primary btn-compact" id="confirm-pay-modal">Confirm demo payment</button>' +
+              '</div>'
+            );
+            document.getElementById('cancel-pay-modal').addEventListener('click', UIURent.closeModal);
+            document.getElementById('confirm-pay-modal').addEventListener('click', function () {
+              aug.status = 'Paid';
+              aug.paidDate = UIURent.formatTodayLong();
+              aug.txRef = 'DEMO-UIU-' + Date.now().toString().slice(-6);
+              UIURent.saveState(state);
+              UIURent.closeModal();
+              UIURent.showToast('August 2026 rent marked as Paid (Demo)');
+              renderRentalTab();
+            });
+          });
+        }
+
+        root.querySelectorAll('.download-receipt-btn').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            const p = state.payments.find(function (x) { return x.id === btn.dataset.id; });
+            if (p) UIURent.downloadRentReceiptPdf(p);
+          });
+        });
+      }
+
+      function renderRentPostsTab() {
+        const root = document.getElementById('student-content');
+        const rp = state.rentPost;
+
+        if (!rp || rp.status === 'none') {
+          // 13 · Student rent post draft
+          root.innerHTML =
+            '<div class="page-heading">' +
+              '<div>' +
+                '<h1>Post a rental</h1>' +
+                '<p>Send your rent information to the property owner for approval.</p>' +
+              '</div>' +
+            '</div>' +
+
+            '<section class="two-col-draft">' +
+              '<form class="panel-card" id="rent-post-draft-form" style="padding:22px;gap:16px;">' +
+                '<div><span class="pill pill-mint-soft pill-caps">PRIVATE DRAFT</span></div>' +
+                '<div class="stack-5">' +
+                  '<h2 style="font-size:22px;line-height:31px;">Rent information</h2>' +
+                  '<p class="card-box-sub" style="font-size:13px;">Sample details are prefilled for this prototype.</p>' +
+                '</div>' +
+
+                '<div class="stack-5">' +
+                  '<label class="form-label-sm" style="color:var(--ink);" for="rp-title">Listing title</label>' +
+                  '<input class="input-box" id="rp-title" value="' + UIURent.escapeHtml(rp.title) + '">' +
+                '</div>' +
+
+                '<div class="stack-5">' +
+                  '<label class="form-label-sm" style="color:var(--ink);" for="rp-property">Property</label>' +
+                  '<input class="input-box" id="rp-property" value="' + UIURent.escapeHtml(rp.property) + '">' +
+                '</div>' +
+
+                '<div class="modal-metrics-2" style="gap:12px;">' +
+                  '<div class="stack-5">' +
+                    '<label class="form-label-sm" style="color:var(--ink);" for="rp-rent">Monthly cost (BDT)</label>' +
+                    '<input class="input-box" id="rp-rent" type="number" min="500" step="100" value="' + UIURent.escapeHtml(rp.rentAmount || 8500) + '" required>' +
+                  '</div>' +
+                  '<div class="stack-5">' +
+                    '<label class="form-label-sm" style="color:var(--ink);" for="rp-avail">Available from</label>' +
+                    '<input class="input-box" id="rp-avail" value="' + UIURent.escapeHtml(rp.availableFrom) + '" required>' +
+                  '</div>' +
+                '</div>' +
+
+                '<div class="stack-5">' +
+                  '<label class="form-label-sm" style="color:var(--ink);" for="rp-photo">Property picture</label>' +
+                  '<label class="upload-box" for="rp-photo" id="rp-photo-label">＋  Add picture (JPG/PNG)</label>' +
+                  '<input id="rp-photo" type="file" accept="image/*" class="hidden">' +
+                '</div>' +
+
+                '<div class="stack-5">' +
+                  '<label class="form-label-sm" style="color:var(--ink);" for="rp-desc">Description</label>' +
+                  '<input class="input-box" id="rp-desc" value="' + UIURent.escapeHtml(rp.description) + '">' +
+                '</div>' +
+
+                '<div class="chat-divider"></div>' +
+
+                '<div class="panel-head">' +
+                  '<div>' +
+                    '<strong style="font-size:13px;color:var(--ink);">Request goes to Farhana Ahmed</strong>' +
+                    '<p>Property owner · Not visible to the public</p>' +
+                  '</div>' +
+                  '<button type="submit" class="btn btn-primary btn-compact">Send request to owner</button>' +
+                '</div>' +
+              '</form>' +
+
+              '<aside class="panel-card" style="padding:22px;gap:15px;">' +
+                '<div style="height:140px;border-radius:10px;overflow:hidden;">' +
+                  '<img id="rp-preview-img" src="' + UIURent.escapeHtml(rentPostImageDataUrl || rp.image) + '" alt="Rent post preview" style="width:100%;height:100%;object-fit:cover;">' +
+                '</div>' +
+                '<h3 style="font-size:19px;">What happens next?</h3>' +
+                '<div class="step-row">' +
+                  '<span class="step-num">1</span>' +
+                  '<div class="step-copy"><strong>Send a private request</strong><p>Only you and the property owner can see it during review.</p></div>' +
+                '</div>' +
+                '<div class="step-row">' +
+                  '<span class="step-num">2</span>' +
+                  '<div class="step-copy"><strong>Wait for the owner</strong><p>The post stays private while the request is pending.</p></div>' +
+                '</div>' +
+                '<div class="step-row">' +
+                  '<span class="step-num">3</span>' +
+                  '<div class="step-copy"><strong>Approval makes it public</strong><p>A decline keeps it private and sends you a message.</p></div>' +
+                '</div>' +
+              '</aside>' +
+            '</section>';
+
+          document.getElementById('rp-photo').addEventListener('change', function (ev) {
+            const file = ev.target.files && ev.target.files[0];
+            if (!file) return;
+            document.getElementById('rp-photo-label').textContent = '✓  ' + file.name;
+            const reader = new FileReader();
+            reader.onload = function () {
+              rentPostImageDataUrl = reader.result;
+              const prev = document.getElementById('rp-preview-img');
+              if (prev) prev.src = rentPostImageDataUrl;
+            };
+            reader.readAsDataURL(file);
+          });
+
+          document.getElementById('rent-post-draft-form').addEventListener('submit', function (ev) {
+            ev.preventDefault();
+            const costNum = Number(document.getElementById('rp-rent').value) || 8500;
+            state.rentPost.title = document.getElementById('rp-title').value.trim() || 'September studio availability';
+            state.rentPost.property = document.getElementById('rp-property').value.trim() || 'Bashundhara Garden Studio · Bashundhara R/A';
+            state.rentPost.rentAmount = costNum;
+            state.rentPost.rentLabel = costNum.toLocaleString('en-US') + ' BDT / month';
+            state.rentPost.availableFrom = document.getElementById('rp-avail').value.trim() || '1 September 2026';
+            state.rentPost.description = document.getElementById('rp-desc').value.trim() || 'Furnished single room with Wi-Fi and an attached bath, 0.8 km from UIU.';
+            if (rentPostImageDataUrl) {
+              state.rentPost.image = rentPostImageDataUrl;
+            }
+            state.rentPost.status = 'pending';
+            UIURent.saveState(state, 'rent_post_submitted');
+            UIURent.showToast('Private rent post sent to Farhana Ahmed');
+            renderRentPostsTab();
+          });
+          return;
+        }
+
+        // 14 · Student rent post status (pending | approved | declined)
+        let statusCardHtml = '';
+        if (rp.status === 'pending') {
+          statusCardHtml =
+            '<article class="panel-card" style="padding:22px;gap:11px;">' +
+              '<div><span class="pill pill-amber-alt pill-caps">PENDING</span></div>' +
+              '<h2 style="font-size:24px;line-height:34px;">Waiting for owner approval</h2>' +
+              '<p class="card-box-sub">Your request was sent to Farhana Ahmed. It stays private while the owner reviews it.</p>' +
+              '<div class="btn-row" style="margin-top:4px;">' +
+                '<a class="btn btn-outline btn-compact" href="landlord.html?tab=rent-posts&preview=1">Preview owner review</a>' +
+                '<span class="metric-sub">Prototype only: preview the owner’s side of this request.</span>' +
+              '</div>' +
+            '</article>';
+        } else if (rp.status === 'approved') {
+          statusCardHtml =
+            '<article class="panel-card" style="padding:22px;gap:11px;">' +
+              '<div><span class="pill pill-mint-soft pill-caps">PUBLISHED</span></div>' +
+              '<h2 style="font-size:24px;line-height:34px;">Your post is live</h2>' +
+              '<p class="card-box-sub">Farhana Ahmed approved your request. Everyone can now see the rent post in Explore listings.</p>' +
+              '<div class="btn-row" style="margin-top:4px;">' +
+                '<a class="btn btn-primary btn-compact" href="index.html">View public listing</a>' +
+                '<button type="button" class="btn btn-outline btn-compact" id="new-rent-post-draft-btn">Create new draft</button>' +
+              '</div>' +
+            '</article>';
+        } else {
+          statusCardHtml =
+            '<article class="panel-card" style="padding:22px;gap:11px;">' +
+              '<div><span class="pill pill-danger pill-caps">DECLINED · PRIVATE</span></div>' +
+              '<h2 style="font-size:24px;line-height:34px;">Your request was declined</h2>' +
+              '<p class="card-box-sub">The owner declined the request. Your rent post was not published.</p>' +
+              '<div class="chat-divider"></div>' +
+              '<div class="rejection-box">' +
+                '<strong>Message from Farhana Ahmed</strong>' +
+                '<p>' + UIURent.escapeHtml(rp.declineMessage) + '</p>' +
+              '</div>' +
+              '<div class="btn-row" style="margin-top:4px;">' +
+                '<button type="button" class="btn btn-outline btn-compact" id="new-rent-post-draft-btn">Edit &amp; resubmit draft</button>' +
+              '</div>' +
+            '</article>';
+        }
+
+        root.innerHTML =
+          '<div class="page-heading">' +
+            '<div>' +
+              '<h1>Rent post status</h1>' +
+              '<p>Track your request and see the owner’s decision.</p>' +
+            '</div>' +
+          '</div>' +
+          statusCardHtml +
+          '<article class="panel-card" style="padding:22px;gap:8px;">' +
+            '<h3 style="font-size:20px;">' + UIURent.escapeHtml(rp.title) + '</h3>' +
+            '<p class="card-box-sub">' + UIURent.escapeHtml(rp.property) + '</p>' +
+            '<p style="font-weight:600;color:var(--green-900);">' + UIURent.escapeHtml(rp.rentLabel + '  ·  Available ' + rp.availableFrom) + '</p>' +
+          '</article>';
+
+        const resetBtn = document.getElementById('new-rent-post-draft-btn');
+        if (resetBtn) {
+          resetBtn.addEventListener('click', function () {
+            state.rentPost.status = 'none';
+            UIURent.saveState(state);
+            renderRentPostsTab();
+          });
+        }
+      }
+
+      function renderStars(count, groupName) {
+        let html = '';
+        for (let i = 1; i <= 5; i++) {
+          html += '<button type="button" class="star-btn" data-group="' + groupName + '" data-val="' + i + '" aria-label="' + i + ' stars">' +
+            (i <= count ? '★' : '☆') + '</button>';
+        }
+        return html;
+      }
+
+      function renderMaintenanceTab() {
+        const root = document.getElementById('student-content');
+        root.innerHTML =
+          '<div class="page-heading">' +
+            '<div>' +
+              '<h1>Maintenance &amp; messages</h1>' +
+              '<p>Report a problem, talk to your landlord, or leave a review.</p>' +
+            '</div>' +
+            '<button type="button" class="btn btn-outline btn-sm" id="student-service-pdf-btn">Service history PDF  ↓</button>' +
+          '</div>' +
+
+          '<section class="two-col-split">' +
+            '<div class="stack-16">' +
+              '<form class="panel-card" id="student-maintenance-form">' +
+                '<div class="panel-head">' +
+                  '<div><h3>New maintenance request</h3><p>Bashundhara Garden Studio</p></div>' +
+                '</div>' +
+                '<div class="stack-5">' +
+                  '<label class="form-label-sm" for="mnt-title">Issue title</label>' +
+                  '<input class="input-box" id="mnt-title" placeholder="e.g. Kitchen tap is leaking" required>' +
+                '</div>' +
+                '<div class="stack-5">' +
+                  '<label class="form-label-sm" for="mnt-desc">Description</label>' +
+                  '<textarea class="textarea-box" id="mnt-desc" placeholder="Tell your landlord what needs fixing." required></textarea>' +
+                '</div>' +
+                '<div class="stack-5">' +
+                  '<label class="form-label-sm" for="mnt-photo">Add picture (optional)</label>' +
+                  '<label class="upload-box" for="mnt-photo" id="mnt-photo-label">＋  Upload issue photo</label>' +
+                  '<input id="mnt-photo" type="file" accept="image/*" class="hidden">' +
+                '</div>' +
+                '<div><button type="submit" class="btn btn-primary btn-sm">Submit request  →</button></div>' +
+              '</form>' +
+
+              '<article class="panel-card">' +
+                '<div class="panel-head"><h3>Recent maintenance</h3></div>' +
+                '<table class="data-table">' +
+                  '<thead><tr><th>ISSUE</th><th>UPDATED</th><th>STATUS</th></tr></thead>' +
+                  '<tbody>' +
+                    state.maintenance.map(function (m) {
+                      const pill = m.status === 'Resolved' ? 'pill-mint' : 'pill-amber';
+                      return (
+                        '<tr>' +
+                          '<td class="cell-strong">' + UIURent.escapeHtml(m.title) + '</td>' +
+                          '<td>' + UIURent.escapeHtml(m.updated) + '</td>' +
+                          '<td><span class="pill ' + pill + ' pill-sm">' + UIURent.escapeHtml(m.status) + '</span></td>' +
+                        '</tr>'
+                      );
+                    }).join('') +
+                  '</tbody>' +
+                '</table>' +
+              '</article>' +
+            '</div>' +
+
+            '<div class="stack-16">' +
+              '<article class="panel-card">' +
+                '<div class="panel-head">' +
+                  '<div><h3>Farhana Ahmed</h3><p>Verified landlord</p></div>' +
+                  '<span class="pill pill-mint pill-sm">Messages</span>' +
+                '</div>' +
+                '<div class="chat-divider"></div>' +
+                '<div class="chat-thread" id="student-chat-thread">' +
+                  state.messages.map(function (msg) {
+                    const outgoing = msg.sender === 'student';
+                    const who = outgoing ? 'You' : msg.senderName;
+                    return (
+                      '<div class="chat-msg' + (outgoing ? ' outgoing' : '') + '">' +
+                        '<span class="chat-msg-meta">' + UIURent.escapeHtml(who + ' · ' + msg.time) + '</span>' +
+                        '<div class="chat-bubble">' + UIURent.escapeHtml(msg.text) + '</div>' +
+                      '</div>'
+                    );
+                  }).join('') +
+                '</div>' +
+                '<form class="chat-composer" id="student-chat-form">' +
+                  '<div class="chat-composer-input">' +
+                    '<label class="form-label-sm" for="student-chat-input">Message</label>' +
+                    '<input class="input-box" id="student-chat-input" placeholder="Write a message…">' +
+                  '</div>' +
+                  '<button type="submit" class="btn btn-primary btn-sm">Send  →</button>' +
+                '</form>' +
+              '</article>' +
+
+              '<form class="panel-card" id="student-review-form" style="gap:9px;">' +
+                '<div class="panel-head">' +
+                  '<div><h3>Rate your rental</h3><p>Share feedback about the room and your landlord.</p></div>' +
+                '</div>' +
+                '<div class="rating-row">' +
+                  '<div class="stack-5"><span class="form-label-sm">Property</span><div class="star-group" id="prop-stars">' + renderStars(propRating, 'prop') + '</div></div>' +
+                  '<div class="stack-5"><span class="form-label-sm">Landlord</span><div class="star-group" id="landlord-stars">' + renderStars(landlordRating, 'landlord') + '</div></div>' +
+                '</div>' +
+                '<div class="stack-5">' +
+                  '<label class="form-label-sm" for="review-comment">Review</label>' +
+                  '<input class="input-box" id="review-comment" placeholder="What was your experience like?" required>' +
+                '</div>' +
+                '<div style="margin-top:4px;"><button type="submit" class="btn btn-outline btn-sm">Post review</button></div>' +
+              '</form>' +
+            '</div>' +
+          '</section>';
+
+        document.getElementById('student-service-pdf-btn').addEventListener('click', function () {
+          UIURent.downloadServiceHistoryPdf(state);
+        });
+
+        document.getElementById('mnt-photo').addEventListener('change', function (ev) {
+          const file = ev.target.files && ev.target.files[0];
+          if (!file) return;
+          document.getElementById('mnt-photo-label').textContent = '✓  ' + file.name;
+          const reader = new FileReader();
+          reader.onload = function () { maintenancePhotoDataUrl = reader.result; };
+          reader.readAsDataURL(file);
+        });
+
+        document.getElementById('student-maintenance-form').addEventListener('submit', function (ev) {
+          ev.preventDefault();
+          const title = document.getElementById('mnt-title').value.trim();
+          const desc = document.getElementById('mnt-desc').value.trim();
+          if (!title) return;
+          state.maintenance.unshift({
+            id: 'mnt-' + Date.now(),
+            title: title,
+            description: desc,
+            photo: maintenancePhotoDataUrl || '',
+            property: 'Bashundhara Garden Studio',
+            tenant: state.currentUser.name,
+            updated: UIURent.formatTodayLong(),
+            status: 'In progress',
+            response: 'Submitted by tenant; awaiting landlord update.'
+          });
+          maintenancePhotoDataUrl = '';
+          UIURent.saveState(state, 'maintenance_submitted');
+          UIURent.showToast('Maintenance request submitted');
+          renderMaintenanceTab();
+        });
+
+        document.getElementById('student-chat-form').addEventListener('submit', function (ev) {
+          ev.preventDefault();
+          const input = document.getElementById('student-chat-input');
+          const text = input.value.trim();
+          if (!text) return;
+          state.messages.push({
+            id: 'msg-' + Date.now(),
+            sender: 'student',
+            senderName: 'Tania',
+            time: UIURent.formatNowTime(),
+            text: text
+          });
+          UIURent.saveState(state);
+          renderMaintenanceTab();
+        });
+
+        root.querySelectorAll('.star-btn').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            const val = Number(btn.dataset.val);
+            if (btn.dataset.group === 'prop') propRating = val;
+            else landlordRating = val;
+            document.getElementById('prop-stars').innerHTML = renderStars(propRating, 'prop');
+            document.getElementById('landlord-stars').innerHTML = renderStars(landlordRating, 'landlord');
+            renderMaintenanceTab();
+          });
+        });
+
+        document.getElementById('student-review-form').addEventListener('submit', function (ev) {
+          ev.preventDefault();
+          const comment = document.getElementById('review-comment').value.trim();
+          if (!comment) return;
+          const prop = state.properties.find(function (p) { return p.id === 'bashundhara-garden-studio'; });
+          if (prop) {
+            prop.reviews.unshift({
+              author: 'Tania Noor (Verified student)',
+              propertyRating: propRating,
+              landlordRating: landlordRating,
+              comment: '“' + comment.replace(/^["“]|["”]$/g, '') + '”'
+            });
+            prop.reviewCount += 1;
+            const avg = ((prop.rating * (prop.reviewCount - 1)) + ((propRating + landlordRating) / 2)) / prop.reviewCount;
+            prop.rating = Number(avg.toFixed(1));
+          }
+          UIURent.saveState(state);
+          UIURent.showToast('Review posted to Bashundhara Garden Studio');
+          document.getElementById('review-comment').value = '';
+        });
+
+        const thread = document.getElementById('student-chat-thread');
+        if (thread) thread.scrollTop = thread.scrollHeight;
+      }
+
+      function render() {
+        updateNavUI();
+        if (activeTab === 'rental') renderRentalTab();
+        else if (activeTab === 'rent-posts') renderRentPostsTab();
+        else renderMaintenanceTab();
+      }
+
+      document.querySelectorAll('.sidebar-link[data-tab]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          activeTab = btn.dataset.tab;
+          render();
+        });
+      });
+
+      render();
+
+      UIURent.onStateChange(function (freshState, reason) {
+        state = freshState;
+        render();
+        if (reason) UIURent.showToast('Live update synced');
+      });
+    })();
+  </script>
+</body>
+</html>

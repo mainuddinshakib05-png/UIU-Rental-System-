@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sign in — UIU Rent</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="login-shell">
+    <section class="login-hero">
+      <div class="login-hero-bg" aria-hidden="true">
+        <img src="assets/d34cde7a576e78de.png" alt="">
+        <div class="login-hero-scrim"></div>
+      </div>
+
+      <a class="login-brand" href="index.html">
+        <span class="login-brand-mark"><img src="assets/daca9f3e9503e88e.svg" alt=""></span>
+        <span>UIU Rent</span>
+      </a>
+
+      <div class="login-welcome">
+        <span class="login-campus-tag">
+          <img src="assets/c3295a973e988b3c.svg" alt="">
+          UNITED INTERNATIONAL UNIVERSITY
+        </span>
+        <h1>Make yourself<br>at home.</h1>
+        <p>Explore rentals near UIU, manage your tenancy, or list a place for students.</p>
+      </div>
+    </section>
+
+    <section class="login-panel">
+      <a class="back-link" href="index.html" id="guest-browse-link">
+        <img src="assets/ca98643589368a4d.svg" alt="">
+        <span>Browse as a guest</span>
+      </a>
+
+      <form class="login-card" id="student-login-form">
+        <div class="login-card-head">
+          <span class="login-eyebrow">ACCOUNT ACCESS</span>
+          <h2>Sign in to UIU Rent</h2>
+          <p>Enter your Gmail address and password to continue.</p>
+        </div>
+
+        <div class="login-field">
+          <label for="student-email">Gmail address</label>
+          <div class="login-input-wrap">
+            <img src="assets/758e7eb119959a76.svg" alt="">
+            <input id="student-email" type="email" placeholder="you@gmail.com" autocomplete="email">
+          </div>
+        </div>
+
+        <div class="login-field">
+          <label for="student-password">Password</label>
+          <div class="login-input-wrap">
+            <img src="assets/a8efd6e5db9a84aa.svg" alt="">
+            <input id="student-password" type="password" placeholder="Enter your password" autocomplete="current-password">
+          </div>
+        </div>
+
+        <div id="student-login-error" class="auth-error-box hidden" role="alert"></div>
+
+        <button class="btn btn-primary btn-block" type="submit">
+          <span>Sign in</span>
+          <img src="assets/7e61cc9cd707c3aa.svg" alt="" style="width:18px;height:18px;">
+        </button>
+
+        <div class="login-divider"></div>
+
+        <div class="prototype-access">
+          <h3>Prototype access</h3>
+          <p>Sign in previews the student view. No real credentials are needed.</p>
+          <div class="prototype-buttons">
+            <a class="prototype-btn" href="owner-login.html">
+              <span>Owner login</span>
+              <img src="assets/9ea538afc1edd0f2.svg" alt="">
+            </a>
+
+          </div>
+        </div>
+      </form>
+
+      <div class="login-footer">
+        <strong>UIU RENTAL SYSTEM</strong>
+        <span>Desktop prototype</span>
+      </div>
+    </section>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    (function () {
+      const state = UIURent.loadState();
+
+      document.getElementById('guest-browse-link').addEventListener('click', function () {
+        state.currentUser = { role: 'guest', name: 'Guest view', initials: 'GV', email: '' };
+        UIURent.saveState(state);
+      });
+
+      document.getElementById('student-login-form').addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        const errBox = document.getElementById('student-login-error');
+        const email = document.getElementById('student-email').value.trim();
+        const password = document.getElementById('student-password').value;
+
+        if (!UIURent.isValidGmail(email)) {
+          errBox.textContent = 'Invalid Gmail address. Please enter a valid @gmail.com email to sign in.';
+          errBox.classList.remove('hidden');
+          return;
+        }
+        if (!password || password.length < 4) {
+          errBox.textContent = 'Please enter your password (at least 4 characters).';
+          errBox.classList.remove('hidden');
+          return;
+        }
+        errBox.classList.add('hidden');
+
+        state.currentUser = {
+          role: 'student',
+          name: 'Tania Noor',
+          initials: 'TN',
+          email: email
+        };
+        UIURent.saveState(state, 'student_login');
+        const redirect = UIURent.getQueryParam('redirect');
+        const id = UIURent.getQueryParam('id');
+        if (redirect === 'property' && id) {
+          window.location.href = 'property.html?id=' + encodeURIComponent(id);
+        } else {
+          window.location.href = 'tenant.html';
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,925 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Landlord workspace — UIU Rent</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="workspace-shell">
+  <aside class="sidebar">
+    <div class="sidebar-top">
+      <a class="sidebar-brand" href="index.html">
+        <span class="sidebar-brand-mark"><img src="assets/3af8f048d057c647.svg" alt=""></span>
+        <span>UIU Rent</span>
+      </a>
+
+      <nav class="sidebar-nav" aria-label="Landlord workspace">
+        <span class="sidebar-group-label">LANDLORD WORKSPACE</span>
+
+        <button type="button" class="sidebar-link active" data-tab="properties">
+          <img src="assets/7601c14ff6879994.svg" alt="" data-icon-active="assets/7601c14ff6879994.svg" data-icon-idle="assets/f1b6b74387717e0c.svg">
+          <span>Properties &amp; rent</span>
+        </button>
+
+        <button type="button" class="sidebar-link" data-tab="requests">
+          <img src="assets/d9f6527bc3fb79d9.svg" alt="" data-icon-active="assets/7caabd2f818dc9e8.svg" data-icon-idle="assets/d9f6527bc3fb79d9.svg">
+          <span>Requests &amp; messages</span>
+        </button>
+
+        <button type="button" class="sidebar-link" data-tab="rent-posts">
+          <img src="assets/815732e6d5b1ad61.svg" alt="" data-icon-active="assets/c88efa9d722519b8.svg" data-icon-idle="assets/815732e6d5b1ad61.svg">
+          <span>Student rent posts</span>
+        </button>
+
+        <button type="button" class="sidebar-link" data-tab="area">
+          <img src="assets/73b92d551ed39003.svg" alt="" data-icon-active="assets/76ebe30f0b78accb.svg" data-icon-idle="assets/73b92d551ed39003.svg">
+          <span>Area dashboard</span>
+        </button>
+
+        <button type="button" class="sidebar-link" data-tab="payments">
+          <img src="assets/525f4c6bf96ddbbe.svg" alt="" data-icon-active="assets/7a027a04e237972d.svg" data-icon-idle="assets/525f4c6bf96ddbbe.svg">
+          <span>Rent payments</span>
+        </button>
+
+        <a class="sidebar-link" href="index.html">
+          <img src="assets/df5ba1d2ae15affe.svg" alt="">
+          <span>Explore listings</span>
+        </a>
+
+        <a class="sidebar-link" href="login.html">
+          <img src="assets/4115004d9ca35710.svg" alt="">
+          <span>Switch workspace</span>
+        </a>
+      </nav>
+    </div>
+
+    <div class="sidebar-account">
+      <span class="avatar-lime">FA</span>
+      <div class="sidebar-account-meta">
+        <strong>Farhana Ahmed</strong>
+        <span>Landlord</span>
+      </div>
+    </div>
+  </aside>
+
+  <div class="workspace-main">
+    <header class="workspace-header">
+      <p class="workspace-breadcrumb" id="workspace-breadcrumb">Workspace  /  Properties &amp; rent</p>
+      <span class="pill pill-mint pill-sm">Verified landlord</span>
+    </header>
+
+    <main class="workspace-content" id="landlord-content"></main>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    (function () {
+      let state = UIURent.loadState();
+      if (state.currentUser.role !== 'landlord' || state.currentUser.email.toLowerCase() !== UIURent.OWNER_EMAIL.toLowerCase()) {
+        window.location.href = 'owner-login.html';
+        return;
+      }
+
+      let activeTab = UIURent.getQueryParam('tab') || 'properties';
+      if (['properties', 'requests', 'rent-posts', 'area', 'payments'].indexOf(activeTab) === -1) activeTab = 'properties';
+      let ledgerFilter = 'August 2026';
+      let uploadedImageDataUrl = '';
+      let uploadedImageDataUrls = [];
+
+      function compressPropertyImage(file) {
+        return new Promise(function (resolve, reject) {
+          if (!file.type || file.type.indexOf('image/') !== 0) { reject(new Error('Please select an image file.')); return; }
+          if (file.size > 12 * 1024 * 1024) { reject(new Error('Each image must be smaller than 12 MB.')); return; }
+          const reader = new FileReader();
+          reader.onerror = function () { reject(new Error('Could not read ' + file.name)); };
+          reader.onload = function () {
+            const img = new Image();
+            img.onerror = function () { reject(new Error('Could not open ' + file.name)); };
+            img.onload = function () {
+              const maxSide = 1400;
+              const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+              const canvas = document.createElement('canvas');
+              canvas.width = Math.max(1, Math.round(img.width * scale));
+              canvas.height = Math.max(1, Math.round(img.height * scale));
+              canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+              resolve(canvas.toDataURL('image/jpeg', 0.78));
+            };
+            img.src = reader.result;
+          };
+          reader.readAsDataURL(file);
+        });
+      }
+
+      function renderSelectedImagePreviews() {
+        const preview = document.getElementById('prop-image-preview');
+        if (!preview) return;
+        preview.innerHTML = uploadedImageDataUrls.map(function (src, index) {
+          return '<div class="property-upload-thumb"><img src="' + src + '" alt="Selected property photo ' + (index + 1) + '"><span>' + (index === 0 ? 'Cover photo' : 'Photo ' + (index + 1)) + '</span></div>';
+        }).join('');
+      }
+
+      document.querySelector('a.sidebar-link[href="login.html"]').addEventListener('click', function () {
+        state.currentUser = { role: 'guest', name: 'Guest view', initials: 'GV', email: '' };
+        UIURent.saveState(state, 'logout');
+      });
+
+      function updateNavUI() {
+        document.querySelectorAll('.sidebar-link[data-tab]').forEach(function (btn) {
+          const isMatch = btn.dataset.tab === activeTab;
+          btn.classList.toggle('active', isMatch);
+          const img = btn.querySelector('img');
+          if (img && img.dataset.iconActive && img.dataset.iconIdle) {
+            img.src = isMatch ? img.dataset.iconActive : img.dataset.iconIdle;
+          }
+        });
+
+        const crumbMap = {
+          'properties': 'Workspace  /  Properties & rent',
+          'requests': 'Workspace  /  Requests & messages',
+          'rent-posts': 'Workspace  /  Student rent posts',
+          'area': 'Workspace  /  Area dashboard',
+          'payments': 'Workspace  /  Rent payments'
+        };
+        document.getElementById('workspace-breadcrumb').textContent = crumbMap[activeTab];
+      }
+
+      /* ---------------------------------------------------------
+         06 · Landlord properties & rent
+         --------------------------------------------------------- */
+      function renderPropertiesTab() {
+        const myProps = state.properties.filter(function (p) { return p.ownerId === 'farhana'; });
+        const occupiedCount = myProps.filter(function (p) { return p.status !== 'Available'; }).length;
+        const augPay = state.payments.find(function (p) { return p.id === 'pay-aug'; }) || state.payments[0];
+        const augReceived = augPay && augPay.status === 'Paid' ? augPay.amount : 0;
+        const augOutstanding = augPay && augPay.status === 'Paid' ? 0 : (augPay ? augPay.amount : 8500);
+
+        const ledgerRows = ledgerFilter === 'All months'
+          ? state.payments
+          : state.payments.filter(function (p) { return p.month === ledgerFilter; });
+
+        const root = document.getElementById('landlord-content');
+        root.innerHTML =
+          '<div class="page-heading">' +
+            '<div>' +
+              '<h1>Properties &amp; rent</h1>' +
+              '<p>Manage listings near campus and track monthly payments.</p>' +
+            '</div>' +
+            '<span class="pill pill-amber pill-sm">Demo payments</span>' +
+          '</div>' +
+
+          '<section class="metrics-row-3">' +
+            '<article class="metric-card">' +
+              '<span class="metric-label">Active listings</span>' +
+              '<strong class="metric-value">' + myProps.length + '</strong>' +
+              '<span class="metric-sub">' + (myProps.length === 2 ? 'Both verified near UIU' : 'Verified near UIU') + '</span>' +
+            '</article>' +
+            '<article class="metric-card">' +
+              '<span class="metric-label">Occupied listings</span>' +
+              '<strong class="metric-value">' + occupiedCount + ' of ' + myProps.length + '</strong>' +
+              '<span class="metric-sub">' + Math.max(0, myProps.length - occupiedCount) + ' room available</span>' +
+            '</article>' +
+            '<article class="metric-card">' +
+              '<span class="metric-label">August rent received</span>' +
+              '<strong class="metric-value">' + UIURent.escapeHtml(UIURent.formatBDT(augReceived)) + '</strong>' +
+              '<span class="metric-sub">' + UIURent.escapeHtml(UIURent.formatBDT(augOutstanding)) + ' outstanding · Demo</span>' +
+            '</article>' +
+          '</section>' +
+
+          '<section class="two-col-landlord">' +
+            '<div class="stack-16">' +
+              '<article class="panel-card">' +
+                '<div class="panel-head">' +
+                  '<div><h3>Your properties</h3><p>Manage availability for your listings.</p></div>' +
+                '</div>' +
+                '<table class="data-table">' +
+                  '<thead><tr><th>PROPERTY</th><th>DISTANCE</th><th>RENT / MO</th><th>STATUS</th><th>ACTION</th></tr></thead>' +
+                  '<tbody>' +
+                    myProps.map(function (p) {
+                      let pill = 'pill-lime';
+                      if (p.status === 'Occupied') pill = 'pill-mint';
+                      else if (p.status === 'Not available') pill = 'pill-danger';
+                      return (
+                        '<tr>' +
+                          '<td class="cell-strong">' + UIURent.escapeHtml(p.name) + '</td>' +
+                          '<td>' + UIURent.escapeHtml(p.distanceKm + ' km') + '</td>' +
+                          '<td>' + UIURent.escapeHtml(UIURent.formatBDT(p.rent)) + '</td>' +
+                          '<td><span class="pill ' + pill + ' pill-sm">' + UIURent.escapeHtml(p.status) + '</span></td>' +
+                          '<td class="cell-action"><button type="button" class="link-action edit-prop-btn" data-id="' + UIURent.escapeHtml(p.id) + '">Edit</button></td>' +
+                        '</tr>'
+                      );
+                    }).join('') +
+                  '</tbody>' +
+                '</table>' +
+              '</article>' +
+
+              '<article class="panel-card">' +
+                '<div class="panel-head">' +
+                  '<div><h3>Rent ledger</h3><p>Demo transactions only.</p></div>' +
+                  '<select class="pill pill-cream pill-sm" id="ledger-month-select" style="border:0;outline:0;cursor:pointer;">' +
+                    '<option value="August 2026"' + (ledgerFilter === 'August 2026' ? ' selected' : '') + '>August 2026  ⌄</option>' +
+                    '<option value="July 2026"' + (ledgerFilter === 'July 2026' ? ' selected' : '') + '>July 2026  ⌄</option>' +
+                    '<option value="All months"' + (ledgerFilter === 'All months' ? ' selected' : '') + '>All months  ⌄</option>' +
+                  '</select>' +
+                '</div>' +
+                '<table class="data-table">' +
+                  '<thead><tr><th>TENANT / PROPERTY</th><th>DUE</th><th>AMOUNT</th><th>STATUS</th></tr></thead>' +
+                  '<tbody>' +
+                    ledgerRows.map(function (p) {
+                      const pill = p.status === 'Paid' ? 'pill-mint' : 'pill-amber';
+                      const label = p.tenant + ' · ' + (p.property === 'Bashundhara Garden Studio' ? 'Garden Studio' : p.property);
+                      return (
+                        '<tr>' +
+                          '<td class="cell-strong">' + UIURent.escapeHtml(label) + '</td>' +
+                          '<td>' + UIURent.escapeHtml(p.dueDate) + '</td>' +
+                          '<td>' + UIURent.escapeHtml(UIURent.formatBDT(p.amount)) + '</td>' +
+                          '<td><span class="pill ' + pill + ' pill-sm">' + UIURent.escapeHtml(p.status) + '</span></td>' +
+                        '</tr>'
+                      );
+                    }).join('') +
+                  '</tbody>' +
+                '</table>' +
+              '</article>' +
+            '</div>' +
+
+            '<form class="panel-card" id="add-property-form" style="gap:11px;">' +
+              '<div class="panel-head"><div><h3>Add a property</h3><p>Create a listing for UIU students.</p></div></div>' +
+              '<div class="stack-5">' +
+                '<label class="form-label-sm" for="prop-name">Property name</label>' +
+                '<input class="input-box" id="prop-name" placeholder="e.g. Bashundhara Garden Studio" required style="height:42px;font-size:13px;">' +
+              '</div>' +
+              '<div class="modal-metrics-2" style="gap:12px;">' +
+                '<div class="stack-5">' +
+                  '<label class="form-label-sm" for="prop-rent">Monthly rent (BDT)</label>' +
+                  '<input class="input-box" id="prop-rent" type="number" min="1000" placeholder="e.g. 8500" required style="height:42px;font-size:13px;">' +
+                '</div>' +
+                '<div class="stack-5">' +
+                  '<label class="form-label-sm" for="prop-dist">Distance from UIU (km)</label>' +
+                  '<input class="input-box" id="prop-dist" type="number" step="0.1" min="0.1" placeholder="e.g. 0.8" required style="height:42px;font-size:13px;">' +
+                '</div>' +
+              '</div>' +
+              '<div class="stack-5">' +
+                '<label class="form-label-sm" for="prop-category">Property category</label>' +
+                '<select class="input-box" id="prop-category" required style="height:42px;font-size:13px;">' +
+                  '<option value="">Select a category   ⌄</option>' +
+                  state.categories.filter(function (c) { return c.status === 'Active'; }).map(function (c) {
+                    return '<option value="' + UIURent.escapeHtml(c.name) + '">' + UIURent.escapeHtml(c.name) + '</option>';
+                  }).join('') +
+                '</select>' +
+              '</div>' +
+              '<div class="stack-5">' +
+                '<label class="form-label-sm" for="prop-facilities">Facilities</label>' +
+                '<input class="input-box" id="prop-facilities" placeholder="e.g. Wi-Fi, furnished, attached bath" style="height:42px;font-size:13px;">' +
+              '</div>' +
+              '<div class="stack-5">' +
+                '<label class="form-label-sm" for="prop-images">Property images</label>' +
+                '<label class="upload-box" for="prop-images" id="prop-images-label">＋  Choose property photos</label>' +
+                '<input id="prop-images" type="file" accept="image/*" multiple class="hidden">' +
+                '<p class="upload-help">Choose up to 5 photos. The first photo will be the cover image.</p>' +
+                '<div id="prop-image-preview" class="property-upload-preview" aria-live="polite"></div>' +
+              '</div>' +
+              '<button type="submit" class="btn btn-primary btn-sm btn-block" style="margin-top:4px;">Add listing  →</button>' +
+            '</form>' +
+          '</section>';
+
+        document.getElementById('ledger-month-select').addEventListener('change', function (ev) {
+          ledgerFilter = ev.target.value;
+          renderPropertiesTab();
+        });
+
+        document.getElementById('prop-images').addEventListener('change', async function (ev) {
+          const files = Array.from(ev.target.files || []);
+          if (!files.length) return;
+          if (files.length > 5) {
+            UIURent.showToast('Please choose no more than 5 photos.');
+            ev.target.value = '';
+            return;
+          }
+          try {
+            uploadedImageDataUrls = await Promise.all(files.map(compressPropertyImage));
+            uploadedImageDataUrl = uploadedImageDataUrls[0] || '';
+            document.getElementById('prop-images-label').textContent = '✓  ' + files.length + ' photo(s) selected';
+            renderSelectedImagePreviews();
+          } catch (error) {
+            uploadedImageDataUrls = [];
+            uploadedImageDataUrl = '';
+            document.getElementById('prop-image-preview').innerHTML = '';
+            UIURent.showToast(error.message || 'Could not upload the selected photos.');
+            ev.target.value = '';
+          }
+        });
+
+        document.getElementById('add-property-form').addEventListener('submit', function (ev) {
+          ev.preventDefault();
+          const name = document.getElementById('prop-name').value.trim();
+          const rent = Number(document.getElementById('prop-rent').value) || 7000;
+          const dist = Number(document.getElementById('prop-dist').value) || 1.0;
+          const cat = document.getElementById('prop-category').value || 'Single room';
+          const facRaw = document.getElementById('prop-facilities').value.trim();
+          const facilities = facRaw
+            ? facRaw.split(',').map(function (s) { return s.trim(); }).filter(Boolean)
+            : ['Wi-Fi', 'Furnished'];
+
+          const newProp = {
+            id: 'prop-' + Date.now(),
+            name: name,
+            area: dist <= 1.0 ? 'Bashundhara R/A' : (dist <= 1.5 ? 'Vatara' : 'Notun Bazar'),
+            category: cat,
+            badge: cat,
+            distanceKm: dist,
+            rent: rent,
+            availableFrom: '1 September 2026',
+            image: uploadedImageDataUrl || 'assets/b2cb37a6dc2de92d.png',
+            images: uploadedImageDataUrls.slice(),
+            facilities: facilities,
+            description: name + ' located ' + dist + ' km from UIU campus with ' + facilities.join(', ') + '.',
+            landlord: 'Farhana Ahmed',
+            ownerId: 'farhana',
+            status: 'Available',
+            rating: 5.0,
+            reviewCount: 1,
+            mapPin: { leftPct: 38 + (state.properties.length * 9) % 40, topPct: 26 + (state.properties.length * 11) % 45 },
+            reviews: []
+          };
+
+          state.properties.push(newProp);
+          uploadedImageDataUrl = '';
+          uploadedImageDataUrls = [];
+          UIURent.saveState(state);
+          UIURent.showToast('Added "' + name + '" to Explore listings');
+          renderPropertiesTab();
+        });
+
+        root.querySelectorAll('.edit-prop-btn').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            const p = state.properties.find(function (x) { return x.id === btn.dataset.id; });
+            if (!p) return;
+            UIURent.openModal(
+              '<div class="stack-5">' +
+                '<span class="modal-context">EDIT PROPERTY</span>' +
+                '<h2 class="modal-title">' + UIURent.escapeHtml(p.name) + '</h2>' +
+              '</div>' +
+              '<div class="stack-5">' +
+                '<label class="form-label-sm" for="edit-rent">Monthly rent (BDT)</label>' +
+                '<input class="input-box" id="edit-rent" type="number" value="' + p.rent + '">' +
+              '</div>' +
+              '<div class="stack-5">' +
+                '<label class="form-label-sm" for="edit-status">Availability status</label>' +
+                '<select class="input-box" id="edit-status">' +
+                  '<option value="Available"' + (p.status === 'Available' ? ' selected' : '') + '>Available</option>' +
+                  '<option value="Occupied"' + (p.status === 'Occupied' ? ' selected' : '') + '>Occupied</option>' +
+                  '<option value="Not available"' + (p.status === 'Not available' ? ' selected' : '') + '>Not available</option>' +
+                '</select>' +
+              '</div>' +
+              '<div class="modal-actions">' +
+                '<button type="button" class="btn btn-outline btn-compact" id="cancel-edit-prop">Cancel</button>' +
+                '<button type="button" class="btn btn-primary btn-compact" id="save-edit-prop">Save changes</button>' +
+              '</div>'
+            );
+            document.getElementById('cancel-edit-prop').addEventListener('click', UIURent.closeModal);
+            document.getElementById('save-edit-prop').addEventListener('click', function () {
+              p.rent = Number(document.getElementById('edit-rent').value) || p.rent;
+              p.status = document.getElementById('edit-status').value;
+              UIURent.saveState(state);
+              UIURent.closeModal();
+              UIURent.showToast('Updated ' + p.name);
+              renderPropertiesTab();
+            });
+          });
+        });
+      }
+
+      /* ---------------------------------------------------------
+         07 · Landlord rental & service requests
+         --------------------------------------------------------- */
+      function renderRequestsTab() {
+        const pendingReqs = state.landlordRequests.filter(function (r) { return r.status === 'Pending'; });
+        const root = document.getElementById('landlord-content');
+
+        root.innerHTML =
+          '<div class="page-heading">' +
+            '<div>' +
+              '<h1>Requests &amp; messages</h1>' +
+              '<p>Review applications, respond to maintenance, and chat with tenants.</p>' +
+            '</div>' +
+            '<button type="button" class="btn btn-outline btn-sm" id="landlord-service-pdf-btn">Service history PDF  ↓</button>' +
+          '</div>' +
+
+          '<section class="two-col-requests">' +
+            '<div class="stack-16">' +
+              '<article class="panel-card">' +
+                '<div class="panel-head">' +
+                  '<div><h3>Rental requests</h3><p>Review student applications.</p></div>' +
+                  '<span class="pill ' + (pendingReqs.length ? 'pill-amber' : 'pill-mint') + ' pill-sm">' + pendingReqs.length + ' pending</span>' +
+                '</div>' +
+                (state.landlordRequests.length
+                  ? state.landlordRequests.map(function (req) {
+                      const badge = req.status === 'Pending'
+                        ? '<span class="pill pill-mint pill-sm">Verified UIU student</span>'
+                        : '<span class="pill ' + (req.status === 'Approved' ? 'pill-mint' : 'pill-danger') + ' pill-sm">' + UIURent.escapeHtml(req.status) + '</span>';
+                      const actions = req.status === 'Pending'
+                        ? '<div class="btn-row">' +
+                            '<button type="button" class="btn btn-primary btn-sm req-approve-btn" data-id="' + UIURent.escapeHtml(req.id) + '">Approve request</button>' +
+                            '<button type="button" class="btn btn-outline btn-sm req-reject-btn" data-id="' + UIURent.escapeHtml(req.id) + '">Reject</button>' +
+                          '</div>'
+                        : '';
+                      return (
+                        '<div class="sub-card">' +
+                          '<div class="sub-card-head"><strong>' + UIURent.escapeHtml(req.studentName) + '</strong>' + badge + '</div>' +
+                          '<p class="sub-card-meta">' + UIURent.escapeHtml(req.propertyName + '  ·  Preferred move-in: ' + req.moveIn) + '</p>' +
+                          actions +
+                        '</div>'
+                      );
+                    }).join('')
+                  : '<p class="card-box-sub">No rental requests yet.</p>') +
+              '</article>' +
+
+              '<article class="panel-card">' +
+                '<div class="panel-head">' +
+                  '<div><h3>Maintenance requests</h3><p>Respond to open issues or update their status.</p></div>' +
+                '</div>' +
+                state.maintenance.map(function (m) {
+                  const pill = m.status === 'Resolved' ? 'pill-mint' : 'pill-amber';
+                  const photoHtml = m.photo
+                    ? '<div style="height:110px;border-radius:8px;overflow:hidden;"><img src="' + UIURent.escapeHtml(m.photo) + '" alt="Issue photo" style="width:100%;height:100%;object-fit:cover;"></div>'
+                    : '';
+                  return (
+                    '<div class="sub-card">' +
+                      '<div class="sub-card-head">' +
+                        '<strong>' + UIURent.escapeHtml(m.title) + '</strong>' +
+                        '<span class="pill ' + pill + ' pill-sm">' + UIURent.escapeHtml(m.status) + '</span>' +
+                      '</div>' +
+                      '<p class="sub-card-meta" style="font-size:12px;">' + UIURent.escapeHtml(m.tenant + '  ·  ' + m.property) + '</p>' +
+                      photoHtml +
+                      '<div class="stack-5">' +
+                        '<label class="form-label-sm">Maintenance response</label>' +
+                        '<input class="input-box mnt-response-input" data-id="' + UIURent.escapeHtml(m.id) + '" placeholder="Add a service update…" value="' + UIURent.escapeHtml(m.response || '') + '" style="height:42px;font-size:13px;">' +
+                      '</div>' +
+                      '<div class="btn-row">' +
+                        '<button type="button" class="btn btn-primary btn-sm mnt-update-btn" data-id="' + UIURent.escapeHtml(m.id) + '">Send update</button>' +
+                        '<button type="button" class="btn btn-outline btn-sm mnt-resolve-btn" data-id="' + UIURent.escapeHtml(m.id) + '">' +
+                          (m.status === 'Resolved' ? 'Reopen issue' : 'Mark resolved') +
+                        '</button>' +
+                      '</div>' +
+                    '</div>'
+                  );
+                }).join('') +
+              '</article>' +
+            '</div>' +
+
+            '<article class="panel-card">' +
+              '<div class="panel-head">' +
+                '<div><h3>Tania Noor</h3><p>Tenant · Bashundhara Garden Studio</p></div>' +
+              '</div>' +
+              '<div class="chat-divider"></div>' +
+              '<div class="chat-thread" id="landlord-chat-thread">' +
+                state.messages.map(function (msg) {
+                  const outgoing = msg.sender === 'landlord';
+                  const who = outgoing ? 'You' : msg.senderName;
+                  return (
+                    '<div class="chat-msg' + (outgoing ? ' outgoing' : '') + '">' +
+                      '<span class="chat-msg-meta">' + UIURent.escapeHtml(who + ' · ' + msg.time) + '</span>' +
+                      '<div class="chat-bubble">' + UIURent.escapeHtml(msg.text) + '</div>' +
+                    '</div>'
+                  );
+                }).join('') +
+              '</div>' +
+              '<form class="chat-composer" id="landlord-chat-form">' +
+                '<div class="chat-composer-input">' +
+                  '<label class="form-label-sm" for="landlord-chat-input">Message</label>' +
+                  '<input class="input-box" id="landlord-chat-input" placeholder="Write a message…">' +
+                '</div>' +
+                '<button type="submit" class="btn btn-primary btn-sm">Send  →</button>' +
+              '</form>' +
+            '</article>' +
+          '</section>';
+
+        document.getElementById('landlord-service-pdf-btn').addEventListener('click', function () {
+          UIURent.downloadServiceHistoryPdf(state);
+        });
+
+        root.querySelectorAll('.req-approve-btn').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            const req = state.landlordRequests.find(function (r) { return r.id === btn.dataset.id; });
+            if (!req) return;
+            req.status = 'Approved';
+            const prop = state.properties.find(function (p) { return p.id === req.propertyId; });
+            if (prop) {
+              prop.status = 'Not available';
+              prop.rentedBy = req.studentName;
+            }
+            const stuApp = state.studentApplications.find(function (a) { return a.propertyId === req.propertyId && a.status === 'Pending'; });
+            if (stuApp) stuApp.status = 'Approved';
+            UIURent.saveState(state, 'request_approved');
+            UIURent.showToast('Approved rental request from ' + req.studentName);
+            renderRequestsTab();
+          });
+        });
+
+        root.querySelectorAll('.req-reject-btn').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            const req = state.landlordRequests.find(function (r) { return r.id === btn.dataset.id; });
+            if (!req) return;
+            req.status = 'Rejected';
+            const prop = state.properties.find(function (p) { return p.id === req.propertyId; });
+            if (prop && prop.status === 'Not available') {
+              prop.status = 'Available';
+              prop.rentedBy = '';
+            }
+            const stuApp = state.studentApplications.find(function (a) { return a.propertyId === req.propertyId && (a.status === 'Pending' || a.status === 'Approved'); });
+            if (stuApp) stuApp.status = 'Rejected';
+            UIURent.saveState(state, 'request_rejected');
+            UIURent.showToast('Rejected request; property is Available again');
+            renderRequestsTab();
+          });
+        });
+
+        root.querySelectorAll('.mnt-update-btn').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            const m = state.maintenance.find(function (x) { return x.id === btn.dataset.id; });
+            const input = root.querySelector('.mnt-response-input[data-id="' + btn.dataset.id + '"]');
+            if (!m || !input) return;
+            m.response = input.value.trim() || 'Service update sent.';
+            m.updated = UIURent.formatTodayLong();
+            UIURent.saveState(state);
+            UIURent.showToast('Service update saved for "' + m.title + '"');
+            renderRequestsTab();
+          });
+        });
+
+        root.querySelectorAll('.mnt-resolve-btn').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            const m = state.maintenance.find(function (x) { return x.id === btn.dataset.id; });
+            if (!m) return;
+            m.status = m.status === 'Resolved' ? 'In progress' : 'Resolved';
+            m.updated = UIURent.formatTodayLong();
+            UIURent.saveState(state);
+            UIURent.showToast(m.title + ' marked ' + m.status);
+            renderRequestsTab();
+          });
+        });
+
+        document.getElementById('landlord-chat-form').addEventListener('submit', function (ev) {
+          ev.preventDefault();
+          const input = document.getElementById('landlord-chat-input');
+          const text = input.value.trim();
+          if (!text) return;
+          state.messages.push({
+            id: 'msg-' + Date.now(),
+            sender: 'landlord',
+            senderName: 'Farhana',
+            time: UIURent.formatNowTime(),
+            text: text
+          });
+          UIURent.saveState(state);
+          renderRequestsTab();
+        });
+
+        const thread = document.getElementById('landlord-chat-thread');
+        if (thread) thread.scrollTop = thread.scrollHeight;
+      }
+
+      /* ---------------------------------------------------------
+         15 · Owner rent post requests
+         --------------------------------------------------------- */
+      function renderRentPostsTab() {
+        const root = document.getElementById('landlord-content');
+        const rp = state.rentPost;
+        let bodyHtml = '';
+
+        if (!rp || rp.status === 'none') {
+          bodyHtml =
+            '<article class="panel-card" style="padding:22px;gap:11px;">' +
+              '<div><span class="pill pill-mint-soft pill-caps">INBOX</span></div>' +
+              '<h2 style="font-size:24px;line-height:34px;">No requests to review</h2>' +
+              '<p class="card-box-sub">New student rent posts appear here after a student sends you a request.</p>' +
+            '</article>';
+        } else if (rp.status === 'pending') {
+          bodyHtml =
+            '<section class="two-col-owner-review">' +
+              '<article class="panel-card" style="padding:22px;gap:13px;">' +
+                '<div><span class="pill pill-amber-alt pill-caps">PENDING · NOT PUBLIC</span></div>' +
+                '<h2 style="font-size:24px;line-height:34px;">' + UIURent.escapeHtml(rp.title) + '</h2>' +
+                '<p style="font-weight:600;color:var(--green-900);">Requested by ' + UIURent.escapeHtml(rp.studentName) + ' · Verified UIU student</p>' +
+                '<div style="height:184px;border-radius:10px;overflow:hidden;">' +
+                  '<img src="' + UIURent.escapeHtml(rp.image) + '" alt="' + UIURent.escapeHtml(rp.title) + '" style="width:100%;height:100%;object-fit:cover;">' +
+                '</div>' +
+                '<strong style="font-size:15px;color:var(--ink);">' + UIURent.escapeHtml(rp.property) + '</strong>' +
+                '<span style="font-weight:600;color:var(--green-900);">' + UIURent.escapeHtml(rp.rentLabel + '  ·  Available ' + rp.availableFrom) + '</span>' +
+                '<p class="card-box-sub">' + UIURent.escapeHtml(rp.description) + '</p>' +
+              '</article>' +
+
+              '<aside class="panel-card" style="padding:22px;gap:13px;">' +
+                '<h2 style="font-size:22px;line-height:31px;">Make a decision</h2>' +
+                '<p class="card-box-sub">Approving publishes the submitted rent information for everyone to see.</p>' +
+                '<div><button type="button" class="btn btn-primary btn-compact" id="approve-rent-post-btn">Approve and publish</button></div>' +
+                '<div class="chat-divider"></div>' +
+                '<p class="card-box-sub">Declining keeps the post private and sends the student a rejection message.</p>' +
+                '<div><button type="button" class="btn btn-danger-soft btn-compact" id="decline-rent-post-btn">Decline and notify student</button></div>' +
+              '</aside>' +
+            '</section>';
+        } else if (rp.status === 'approved') {
+          bodyHtml =
+            '<article class="panel-card" style="padding:22px;gap:11px;">' +
+              '<div><span class="pill pill-mint-soft pill-caps">APPROVED</span></div>' +
+              '<h2 style="font-size:24px;line-height:34px;">Rent post published</h2>' +
+              '<p class="card-box-sub">Everyone can now see “' + UIURent.escapeHtml(rp.title) + '” in Explore listings.</p>' +
+              '<div class="btn-row"><a class="btn btn-primary btn-compact" href="index.html">View public listing</a></div>' +
+            '</article>';
+        } else {
+          bodyHtml =
+            '<article class="panel-card" style="padding:22px;gap:11px;">' +
+              '<div><span class="pill pill-danger pill-caps">DECLINED · PRIVATE</span></div>' +
+              '<h2 style="font-size:24px;line-height:34px;">Request declined</h2>' +
+              '<p class="card-box-sub">The post remains private. A rejection message is shown in Tania Noor’s rent post status.</p>' +
+              '<div class="btn-row"><a class="btn btn-outline btn-compact" href="tenant.html?tab=rent-posts&preview=1">Preview student message</a></div>' +
+            '</article>';
+        }
+
+        root.innerHTML =
+          '<div class="page-heading">' +
+            '<div>' +
+              '<h1>Student rent post requests</h1>' +
+              '<p>Review student submissions before they are shared with everyone.</p>' +
+            '</div>' +
+          '</div>' +
+          bodyHtml;
+
+        const approveBtn = document.getElementById('approve-rent-post-btn');
+        if (approveBtn) {
+          approveBtn.addEventListener('click', function () {
+            state.rentPost.status = 'approved';
+            UIURent.saveState(state);
+            UIURent.showToast('Rent post published to Explore listings');
+            renderRentPostsTab();
+          });
+        }
+        const declineBtn = document.getElementById('decline-rent-post-btn');
+        if (declineBtn) {
+          declineBtn.addEventListener('click', function () {
+            state.rentPost.status = 'declined';
+            UIURent.saveState(state);
+            UIURent.showToast('Request declined; student notified privately');
+            renderRentPostsTab();
+          });
+        }
+      }
+
+      /* ---------------------------------------------------------
+         10 · Landlord area dashboard + Overlays 10:2, 10:16, 10:36, 10:56
+         --------------------------------------------------------- */
+      function renderAreaTab() {
+        const root = document.getElementById('landlord-content');
+        root.innerHTML =
+          '<div class="page-heading">' +
+            '<div>' +
+              '<h1>Area dashboard</h1>' +
+              '<p>See where UIU students moved in and compare rentals by neighborhood.</p>' +
+            '</div>' +
+            '<button type="button" class="btn btn-outline btn-sm" id="reporting-period-btn" style="height:40px;padding:0 12px;">' +
+              '<img src="assets/8dc4c8b41ccc57b3.svg" alt="" style="width:16px;height:16px;">' +
+              '<span>May–July 2026</span>' +
+            '</button>' +
+          '</div>' +
+
+          '<section class="workspace-hero-card" style="padding:24px;">' +
+            '<div class="workspace-hero-left">' +
+              '<span class="pill pill-lime pill-sm">MOST RENTED AREA</span>' +
+              '<h2 style="font-size:30px;">Bashundhara R/A</h2>' +
+              '<p style="font-size:14px;">24 of 48 student renters chose this area.</p>' +
+            '</div>' +
+            '<div class="workspace-hero-stat">' +
+              '<strong style="font-size:50px;">50%</strong>' +
+              '<span>of all student renters</span>' +
+            '</div>' +
+          '</section>' +
+
+          '<section class="two-col-area">' +
+            '<article class="panel-card area-card-tall" style="padding:22px;">' +
+              '<h3 style="font-size:20px;">Student renters by area</h3>' +
+              '<p class="card-box-sub" style="font-size:13px;">Share of all student renters within the three areas shown.</p>' +
+              '<div class="donut-center-wrap">' +
+                '<div class="donut-box">' +
+                  '<img class="donut-slice" src="assets/032a6b2db4c2c303.svg" alt="Bashundhara R/A 50%">' +
+                  '<img class="donut-slice" src="assets/8f3e9fd71a6aa67a.svg" alt="Vatara 31%">' +
+                  '<img class="donut-slice" src="assets/c7f20b9e535fdbcd.svg" alt="Notun Bazar 19%">' +
+                  '<span class="donut-pct pct-bashundhara">50%</span>' +
+                  '<span class="donut-pct pct-vatara">31%</span>' +
+                  '<span class="donut-pct pct-notun">19%</span>' +
+                  '<div class="donut-total"><strong>48</strong><span>student renters</span></div>' +
+                '</div>' +
+              '</div>' +
+            '</article>' +
+
+            '<article class="panel-card area-card-tall" style="padding:22px;gap:14px;">' +
+              '<h3 style="font-size:20px;">Area rankings</h3>' +
+              '<p class="card-box-sub" style="font-size:13px;">Ranked by number of student renters.</p>' +
+              '<div class="ranking-table-head"><span>AREA</span><span>RENTERS</span><span>SHARE</span></div>' +
+              state.areaStats.map(function (area, idx) {
+                return (
+                  '<button type="button" class="ranking-row-btn' + (idx === 0 ? ' active' : '') + '" data-area="' + UIURent.escapeHtml(area.id) + '">' +
+                    '<span class="ranking-area-name"><img src="' + UIURent.escapeHtml(area.dot) + '" alt="">' + UIURent.escapeHtml(area.name) + '</span>' +
+                    '<span class="ranking-count">' + area.renters + '</span>' +
+                    '<span class="ranking-share">' + area.share + '%</span>' +
+                  '</button>'
+                );
+              }).join('') +
+              '<div class="chat-divider"></div>' +
+              '<div class="ranking-total-row">' +
+                '<strong style="font-size:14px;color:var(--ink);">Total</strong>' +
+                '<strong style="font-size:16px;color:var(--ink);">48</strong>' +
+                '<strong style="font-size:14px;color:var(--green-900);">100%</strong>' +
+              '</div>' +
+              '<p class="metric-sub">Counts reflect students who started a tenancy during this period, not pending applications.</p>' +
+            '</article>' +
+          '</section>' +
+
+          '<div class="notice-bar">' +
+            '<strong>Sample data</strong>' +
+            '<span>Counts are across UIU Rent, not just your own properties. Shares are rounded.</span>' +
+          '</div>';
+
+        document.getElementById('reporting-period-btn').addEventListener('click', function () {
+          UIURent.openModal(
+            '<div class="stack-5">' +
+              '<span class="modal-context">AREA DASHBOARD</span>' +
+              '<h2 class="modal-title">Reporting period</h2>' +
+            '</div>' +
+            '<div class="modal-highlight-box">' +
+              '<small>CURRENT PERIOD</small>' +
+              '<strong>May–July 2026</strong>' +
+            '</div>' +
+            '<p class="modal-sub" style="font-weight:400;">This sample dashboard shows students who started a tenancy during this period, not pending applications.</p>' +
+            '<div class="modal-actions"><button type="button" class="btn btn-primary btn-compact" id="close-period-modal">Done</button></div>'
+          );
+          document.getElementById('close-period-modal').addEventListener('click', UIURent.closeModal);
+        });
+
+        root.querySelectorAll('.ranking-row-btn').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            const area = state.areaStats.find(function (a) { return a.id === btn.dataset.area; });
+            if (!area) return;
+            UIURent.openModal(
+              '<div class="stack-5">' +
+                '<span class="modal-context"><img src="' + UIURent.escapeHtml(area.dot) + '" alt="">AREA RANKING · ' + UIURent.escapeHtml(area.rank) + '</span>' +
+                '<h2 class="modal-title">' + UIURent.escapeHtml(area.name) + '</h2>' +
+                '<p class="modal-sub">May–July 2026 · Sample data</p>' +
+              '</div>' +
+              '<div class="modal-metrics-2">' +
+                '<div class="modal-metric-box"><strong>' + area.renters + '</strong><span>Student renters</span></div>' +
+                '<div class="modal-metric-box"><strong>' + area.share + '%</strong><span>Share of renters</span></div>' +
+              '</div>' +
+              '<p class="modal-sub" style="font-weight:400;">' + area.renters + ' of 48 student renters chose this area. Shares are rounded.</p>' +
+              '<div class="modal-actions"><button type="button" class="btn btn-primary btn-compact" id="close-area-modal">Back to dashboard</button></div>'
+            );
+            document.getElementById('close-area-modal').addEventListener('click', UIURent.closeModal);
+          });
+        });
+      }
+
+      /* ---------------------------------------------------------
+         12 · Landlord rent payments + Overlay 10:223
+         --------------------------------------------------------- */
+      function renderPaymentsTab() {
+        const augPay = state.payments.find(function (p) { return p.id === 'pay-aug'; }) || state.payments[0];
+        const isAugPaid = augPay && augPay.status === 'Paid';
+        const expected = augPay ? augPay.amount : 8500;
+        const received = isAugPaid ? expected : 0;
+        const outstanding = isAugPaid ? 0 : expected;
+
+        const root = document.getElementById('landlord-content');
+        root.innerHTML =
+          '<div class="page-heading">' +
+            '<div>' +
+              '<h1>Rent payments</h1>' +
+              '<p>Track monthly rent, outstanding balances, and completed demo transactions.</p>' +
+            '</div>' +
+            '<span class="pill pill-mint-soft pill-caps">DEMO PAYMENTS</span>' +
+          '</div>' +
+
+          '<section class="workspace-hero-card" style="padding:23px 24px;">' +
+            '<div class="workspace-hero-left">' +
+              '<span class="pill pill-lime pill-caps" style="background:var(--lime-alt);">CURRENT BILLING CYCLE</span>' +
+              '<h2 style="font-size:26px;">August 2026</h2>' +
+              '<p style="font-size:14px;">Bashundhara Garden Studio · 1 active tenancy</p>' +
+            '</div>' +
+            '<div class="workspace-hero-stat">' +
+              '<strong style="font-size:42px;color:var(--lime-alt);">' + UIURent.escapeHtml(UIURent.formatBDTPlain(outstanding)) + '</strong>' +
+              '<span>Outstanding this month</span>' +
+            '</div>' +
+          '</section>' +
+
+          '<section class="metrics-row-3" style="gap:16px;">' +
+            '<article class="metric-card">' +
+              '<span class="metric-label">Rent expected</span>' +
+              '<strong class="metric-value" style="font-size:26px;">' + UIURent.escapeHtml(UIURent.formatBDTPlain(expected)) + '</strong>' +
+              '<span class="metric-sub">1 scheduled rent payment</span>' +
+            '</article>' +
+            '<article class="metric-card">' +
+              '<span class="metric-label">Rent received</span>' +
+              '<strong class="metric-value" style="font-size:26px;">' + UIURent.escapeHtml(UIURent.formatBDTPlain(received)) + '</strong>' +
+              '<span class="metric-sub">' + (isAugPaid ? 'August demo payment completed' : 'No completed August payments') + '</span>' +
+            '</article>' +
+            '<article class="metric-card">' +
+              '<span class="metric-label">Awaiting payment</span>' +
+              '<strong class="metric-value" style="font-size:26px;">' + (isAugPaid ? '0' : '1') + '</strong>' +
+              '<span class="metric-sub">' + (isAugPaid ? 'All August rent settled' : 'Due 5 August 2026') + '</span>' +
+            '</article>' +
+          '</section>' +
+
+          '<article class="panel-card" style="padding:21px 22px 16px;">' +
+            '<div class="panel-head">' +
+              '<div><h3 style="font-size:21px;">Monthly rent ledger</h3><p style="font-size:13px;">Demo records for Tania Noor at Bashundhara Garden Studio.</p></div>' +
+            '</div>' +
+            '<table class="data-table">' +
+              '<thead><tr><th>BILLING MONTH</th><th>DUE DATE</th><th>AMOUNT (BDT)</th><th>STATUS</th><th>DETAILS</th></tr></thead>' +
+              '<tbody>' +
+                state.payments.map(function (p, idx) {
+                  const isPaid = p.status === 'Paid';
+                  const pill = isPaid
+                    ? '<span class="pill pill-mint-soft pill-caps" style="color:#245541;">Paid</span>'
+                    : '<span class="pill pill-amber-alt pill-caps">Awaiting payment</span>';
+                  const action = idx === 0
+                    ? '<button type="button" class="btn btn-outline btn-xs view-payment-btn" data-id="' + UIURent.escapeHtml(p.id) + '">View details ›</button>'
+                    : '—';
+                  return (
+                    '<tr>' +
+                      '<td class="cell-strong" style="font-size:13px;">' + UIURent.escapeHtml(p.month) + '</td>' +
+                      '<td style="font-size:13px;">' + UIURent.escapeHtml(p.dueDate) + '</td>' +
+                      '<td class="cell-strong" style="font-size:13px;">' + UIURent.escapeHtml(p.amount.toLocaleString('en-US')) + '</td>' +
+                      '<td>' + pill + '</td>' +
+                      '<td>' + action + '</td>' +
+                    '</tr>'
+                  );
+                }).join('') +
+              '</tbody>' +
+            '</table>' +
+          '</article>' +
+
+          '<div class="notice-bar">' +
+            '<strong>Demo only</strong>' +
+            '<span>No money is transferred. This workspace shows rent payment status for tracking only.</span>' +
+          '</div>';
+
+        root.querySelectorAll('.view-payment-btn').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            const p = state.payments.find(function (x) { return x.id === btn.dataset.id; });
+            if (!p) return;
+            const paid = p.status === 'Paid';
+            UIURent.openModal(
+              '<div class="stack-5">' +
+                '<span class="modal-context">DEMO PAYMENT · ' + UIURent.escapeHtml(p.month.toUpperCase()) + '</span>' +
+                '<h2 class="modal-title">' + UIURent.escapeHtml(p.month.split(' ')[0]) + ' rent</h2>' +
+                '<p class="modal-sub" style="font-weight:400;">' + UIURent.escapeHtml(p.tenant + ' · ' + p.property) + '</p>' +
+              '</div>' +
+              '<div class="modal-payment-box">' +
+                '<div><strong>' + UIURent.escapeHtml(UIURent.formatBDTPlain(p.amount)) + '</strong><span>Due ' + UIURent.escapeHtml(p.dueDateLong) + '</span></div>' +
+                (paid
+                  ? '<span class="pill pill-mint-soft pill-caps">Paid</span>'
+                  : '<span class="pill pill-amber-alt pill-caps">Awaiting payment</span>') +
+              '</div>' +
+              '<p class="modal-sub" style="font-weight:400;">' +
+                (paid ? 'Demo payment recorded on ' + UIURent.escapeHtml(p.paidDate || 'today') + '.' : 'No demo payment has been recorded for August.') +
+              '</p>' +
+              '<div class="modal-actions">' +
+                '<button type="button" class="btn btn-primary btn-compact" id="close-payment-modal">Done</button>' +
+              '</div>'
+            );
+            document.getElementById('close-payment-modal').addEventListener('click', UIURent.closeModal);
+          });
+        });
+      }
+
+      function render() {
+        updateNavUI();
+        if (activeTab === 'properties') renderPropertiesTab();
+        else if (activeTab === 'requests') renderRequestsTab();
+        else if (activeTab === 'rent-posts') renderRentPostsTab();
+        else if (activeTab === 'area') renderAreaTab();
+        else renderPaymentsTab();
+      }
+
+      document.querySelectorAll('.sidebar-link[data-tab]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          activeTab = btn.dataset.tab;
+          render();
+        });
+      });
+
+      render();
+
+      UIURent.onStateChange(function (freshState, reason) {
+        state = freshState;
+        render();
+        if (reason === 'student_rented_property') {
+          UIURent.showToast('Live update: A student just rented a property!');
+        } else if (reason === 'rent_post_submitted') {
+          UIURent.showToast('Live update: New student rent post request received');
+        } else if (reason) {
+          UIURent.showToast('Live update synced');
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

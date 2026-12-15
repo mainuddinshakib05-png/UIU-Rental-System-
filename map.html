@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Campus proximity map — UIU Rent</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="public-page">
+  <header class="public-nav">
+    <a class="brand-link" href="index.html" aria-label="UIU Rent home">
+      <span class="brand-mark"><img src="assets/c8376a7f9e61ada0.svg" alt=""></span>
+      <span class="brand-name">UIU Rent</span>
+    </a>
+
+    <nav class="public-nav-links" aria-label="Public navigation">
+      <a href="index.html">Explore listings</a>
+      <a class="active" href="map.html">Campus map</a>
+      <a href="index.html#about-section">About</a>
+    </nav>
+
+    <div class="public-nav-actions">
+      <span class="role-label" id="role-indicator">Guest view</span>
+      <a class="btn btn-primary" id="header-auth-btn" href="login.html">Sign in  ↗</a>
+    </div>
+  </header>
+
+  <main class="public-content">
+    <section class="detail-heading-row">
+      <div class="detail-title-col">
+        <span class="pill pill-mint">CAMPUS AREA</span>
+        <h1 class="map-heading-title">Find rentals around UIU</h1>
+        <p class="card-box-sub" style="font-size:15px;">Compare available homes by distance from United International University.</p>
+      </div>
+      <a class="btn btn-outline" href="index.html">List view  ↗</a>
+    </section>
+
+    <section class="map-layout">
+      <aside class="nearby-panel">
+        <h2>Rentals on this map</h2>
+        <p class="nearby-sub" id="map-count-label">3 listings  ·  Within 2 km of UIU</p>
+        <div class="stack-12" id="nearby-list"></div>
+        <p class="map-footnote">Illustrative map. Distances are approximate.</p>
+      </aside>
+
+      <div class="map-canvas-box" aria-label="Illustrative campus proximity map">
+        <div class="map-vector-layer" id="map-vector-layer">
+          <img src="assets/724ec71e20987e50.svg" alt="Campus road network around UIU">
+          <span class="map-zone-pill" style="left:14.6%;top:12.6%;">BASHUNDHARA R/A</span>
+          <span class="map-zone-pill" style="left:71.4%;top:41.4%;">VATARA</span>
+          <span class="map-zone-pill" style="left:14.0%;top:64.8%;">NOTUN BAZAR</span>
+          <span class="map-campus-pill" style="left:43.2%;top:49.4%;">UIU  ·  Campus</span>
+          <div id="map-pins-container"></div>
+        </div>
+
+        <button type="button" class="map-zoom-btn map-zoom-in" id="zoom-in-btn" aria-label="Zoom in">+</button>
+        <button type="button" class="map-zoom-btn map-zoom-out" id="zoom-out-btn" aria-label="Zoom out">−</button>
+        <span class="map-caption-pill" id="map-selected-caption">Campus proximity  ·  Illustrative</span>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+  <script>
+    (function () {
+      const state = UIURent.loadState();
+      const roleLabel = document.getElementById('role-indicator');
+      const authBtn = document.getElementById('header-auth-btn');
+      if (state.currentUser.role === 'student') {
+        roleLabel.textContent = 'Signed in · ' + state.currentUser.name;
+        authBtn.textContent = 'Student workspace  ↗';
+        authBtn.href = 'tenant.html';
+      } else if (state.currentUser.role === 'landlord') {
+        roleLabel.textContent = 'Signed in · ' + state.currentUser.name;
+        authBtn.textContent = 'Landlord workspace  ↗';
+        authBtn.href = 'landlord.html';
+      } else if (state.currentUser.role === 'admin') {
+        roleLabel.textContent = 'Signed in · ' + state.currentUser.name;
+        authBtn.textContent = 'Admin workspace  ↗';
+        authBtn.href = 'admin.html';
+      }
+
+      let activeId = UIURent.getQueryParam('id') || state.properties[0].id;
+      let zoom = 1;
+
+      function renderMap() {
+        const listEl = document.getElementById('nearby-list');
+        const pinsEl = document.getElementById('map-pins-container');
+        const sorted = state.properties.slice().sort(function (a, b) { return a.distanceKm - b.distanceKm; });
+
+        document.getElementById('map-count-label').textContent =
+          sorted.length + ' listing' + (sorted.length === 1 ? '' : 's') + '  ·  Within 3 km of UIU';
+
+        listEl.innerHTML = sorted.map(function (p) {
+          const isActive = p.id === activeId;
+          const isAvailable = p.status === 'Available';
+          return (
+            '<button type="button" class="nearby-card' + (isActive ? ' active' : '') + '" data-id="' + UIURent.escapeHtml(p.id) + '">' +
+              '<div class="nearby-card-top">' +
+                '<span class="pill ' + (isAvailable ? 'pill-mint' : 'pill-danger') + '">' +
+                  UIURent.escapeHtml(isAvailable ? p.distanceKm + ' km from UIU' : 'Not available') +
+                '</span>' +
+                '<span class="nearby-card-price">' + UIURent.escapeHtml(UIURent.formatBDT(p.rent)) + '</span>' +
+              '</div>' +
+              '<span class="nearby-card-name">' + UIURent.escapeHtml(p.name) + '</span>' +
+              '<span class="nearby-card-area">' + UIURent.escapeHtml(p.area + '  ·  ' + p.category) + '</span>' +
+            '</button>'
+          );
+        }).join('');
+
+        pinsEl.innerHTML = sorted.map(function (p, index) {
+          const isActive = p.id === activeId;
+          const isAvailable = p.status === 'Available';
+          const pos = p.mapPin || { leftPct: 30 + ((index * 17) % 50), topPct: 25 + ((index * 19) % 50) };
+          return (
+            '<a class="map-price-pin' + (isActive ? ' active' : '') + '" ' +
+              'style="left:' + pos.leftPct + '%;top:' + pos.topPct + '%;' + (isAvailable ? '' : 'opacity:.72;') + '" ' +
+              'href="property.html?id=' + encodeURIComponent(p.id) + '" ' +
+              'title="' + UIURent.escapeHtml(p.name + ' · ' + (isAvailable ? p.distanceKm + ' km from UIU' : 'Not available')) + '">' +
+              UIURent.escapeHtml((isAvailable ? '' : 'Rented · ') + UIURent.formatBDT(p.rent)) +
+            '</a>'
+          );
+        }).join('');
+
+        const activeProp = sorted.find(function (p) { return p.id === activeId; }) || sorted[0];
+        if (activeProp) {
+          document.getElementById('map-selected-caption').textContent =
+            activeProp.name + '  ·  ' + activeProp.distanceKm + ' km from UIU';
+        }
+
+        listEl.querySelectorAll('.nearby-card').forEach(function (card) {
+          card.addEventListener('click', function () {
+            if (activeId === card.dataset.id) {
+              window.location.href = 'property.html?id=' + encodeURIComponent(activeId);
+            } else {
+              activeId = card.dataset.id;
+              renderMap();
+            }
+          });
+        });
+      }
+
+      document.getElementById('zoom-in-btn').addEventListener('click', function () {
+        zoom = Math.min(1.45, +(zoom + 0.15).toFixed(2));
+        document.getElementById('map-vector-layer').style.transform = 'scale(' + zoom + ')';
+      });
+      document.getElementById('zoom-out-btn').addEventListener('click', function () {
+        zoom = Math.max(0.85, +(zoom - 0.15).toFixed(2));
+        document.getElementById('map-vector-layer').style.transform = 'scale(' + zoom + ')';
+      });
+
+      renderMap();
+
+      UIURent.onStateChange(function (freshState) {
+        Object.assign(state, freshState);
+        renderMap();
+      });
+    })();
+  </script>
+</body>
+</html>

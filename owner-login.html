@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Owner login — UIU Rent</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="login-shell">
+    <section class="login-hero">
+      <div class="login-hero-bg" aria-hidden="true">
+        <img src="assets/d34cde7a576e78de.png" alt="">
+        <div class="login-hero-scrim"></div>
+      </div>
+
+      <a class="login-brand" href="index.html">
+        <span class="login-brand-mark"><img src="assets/daca9f3e9503e88e.svg" alt=""></span>
+        <span>UIU Rent</span>
+      </a>
+
+      <div class="login-welcome">
+        <span class="login-campus-tag">
+          <img src="assets/c3295a973e988b3c.svg" alt="">
+          UIU RENT  /  PROPERTY OWNERS
+        </span>
+        <h1>Welcome back,<br>property owner.</h1>
+        <p>Manage your listings, review rental requests, and track rent in one place.</p>
+      </div>
+    </section>
+
+    <section class="login-panel">
+      <a class="back-link" href="login.html">
+        <img src="assets/ca98643589368a4d.svg" alt="">
+        <span>Back to main login</span>
+      </a>
+
+      <form class="login-card" id="owner-login-form">
+        <div class="login-card-head">
+          <span class="login-eyebrow">LANDLORD ACCESS</span>
+          <h2>Owner login</h2>
+          <p>Sign in with the email address for your landlord account.</p>
+        </div>
+
+        <div class="login-field">
+          <label for="owner-email">Gmail address</label>
+          <div class="login-input-wrap">
+            <img src="assets/758e7eb119959a76.svg" alt="">
+            <input id="owner-email" type="email" placeholder="you@gmail.com" autocomplete="email">
+          </div>
+        </div>
+
+        <div class="login-field">
+          <label for="owner-password">Password</label>
+          <div class="login-input-wrap">
+            <img src="assets/a8efd6e5db9a84aa.svg" alt="">
+            <input id="owner-password" type="password" placeholder="Enter your password" autocomplete="current-password">
+          </div>
+        </div>
+
+        <div id="owner-login-error" class="auth-error-box hidden" role="alert"></div>
+
+        <button class="btn btn-primary btn-block" type="submit">
+          <span>Sign in as owner</span>
+          <img src="assets/7e61cc9cd707c3aa.svg" alt="" style="width:18px;height:18px;">
+        </button>
+
+        <div class="prototype-note-box">
+          <strong>Verified owner access</strong>
+          <span>Only a valid owner Gmail account can access the landlord dashboard.</span>
+        </div>
+      </form>
+
+      <div class="login-footer">
+        <strong>UIU RENTAL SYSTEM</strong>
+        <span>Desktop prototype</span>
+      </div>
+    </section>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    (function () {
+      const state = UIURent.loadState();
+      document.getElementById('owner-login-form').addEventListener('submit', async function (ev) {
+        ev.preventDefault();
+        const errBox = document.getElementById('owner-login-error');
+        const email = document.getElementById('owner-email').value.trim();
+        const password = document.getElementById('owner-password').value;
+
+        if (!UIURent.isValidGmail(email)) {
+          errBox.textContent = 'Invalid Gmail condition: please enter a valid @gmail.com address.';
+          errBox.classList.remove('hidden');
+          return;
+        }
+        if (email.toLowerCase() !== UIURent.OWNER_EMAIL.toLowerCase()) {
+          errBox.textContent = 'This Gmail address is not registered as a verified owner account.';
+          errBox.classList.remove('hidden');
+          return;
+        }
+        const passwordDigest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(password));
+        const passwordHash = Array.from(new Uint8Array(passwordDigest)).map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+        if (passwordHash !== UIURent.OWNER_PASSWORD_SHA256) {
+          errBox.textContent = 'Incorrect password for owner account. Please try again.';
+          errBox.classList.remove('hidden');
+          return;
+        }
+        errBox.classList.add('hidden');
+
+        state.currentUser = {
+          role: 'landlord',
+          name: 'Farhana Ahmed',
+          initials: 'FA',
+          email: email
+        };
+        UIURent.saveState(state, 'owner_login');
+        window.location.href = 'landlord.html';
+      });
+    })();
+  </script>
+</body>
+</html>
