@@ -21,11 +21,19 @@ Live site: https://mainuddinshakib05-png.github.io/UIU-Rental-System-/
   verified, add/edit/delete properties (with optional latitude/longitude map
   pin), review applications to own properties only, tenants & rent tracking,
   rental verification requests, area insights.
-- **Admin:** approvals, reports/moderation, feedback, occupancy & revenue
-  reports. In demo mode this is labelled **Admin (demo)**; with the backend
-  connected, admin is a real account role in the database.
+- **Admin / Owner:** approvals, reports/moderation, feedback, occupancy &
+  revenue reports. Owner login is **only for the site owner** (admin role):
+  Student and Landlord accounts are rejected on the Owner tab, each role
+  must use its own tab, and nobody can register as Owner. In demo mode this
+  is labelled **Admin (demo)**; with the backend connected, admin is a real
+  account role in the database.
 - Hash routing (`#/explore`, `#/property/12`, …): Back/Forward work and
-  listing links can be shared.
+  listing links can be shared. Every **fresh entry lands on Home first**,
+  even when the link carries a deep hash; in-site navigation and Back work
+  normally after that.
+- **Contact form:** messages are saved (backend `contact_messages` table
+  when connected) so the owner/admin can read and follow up — not just a
+  thank-you popup.
 
 ## Files
 
@@ -42,9 +50,11 @@ Login password checks need a secure context (HTTPS or localhost).
 The real map needs internet access for OpenStreetMap tiles; without it the
 site shows a fallback message and listing cards still work.
 
-## Demo mode (default, teacher-safe)
+## Demo mode (fallback, teacher-safe)
 
-With `SUPABASE_URL` / `SUPABASE_ANON_KEY` empty at the top of `app.js`, the
+The live site runs with the Supabase backend connected (below). With
+`SUPABASE_URL` / `SUPABASE_ANON_KEY` empty at the top of `app.js` — or if
+the backend is unreachable — the
 site runs fully in the browser: **data lives in your browser**
 (localStorage), accounts exist only on that device, and chat, verification,
 email and payment are simulated. Demo accounts:
@@ -70,7 +80,7 @@ New registrations always start with a clean, empty account and
    saved, conversations, messages, notifications, wanted_posts,
    roommate_profiles, community posts/comments/likes, reports, payments,
    maintenance_requests, ratings, feedback, roommate_requests,
-   wanted_offers), Row Level Security policies, storage buckets
+   wanted_offers, contact_messages), Row Level Security policies, storage buckets
    (`property-photos` public, `verification-docs` private), and seeds the
    11 published listings with map coordinates.
 3. **Authentication → URL Configuration:** set the Site URL to the GitHub
@@ -99,10 +109,27 @@ buttons are hidden, and community/roommates/wanted start empty with honest
 
 Payments are the one simulated piece: starting a bKash/Nagad/bank/cash rent
 payment records a **pending** payment row (visible to the student, owner and
-admin, clearly labelled simulated). Real bKash/Nagad rent collection needs
-a merchant account/business integration and is not included — no real money
-moves. Small local-only extras remain: property categories, price alerts,
-blocking, and the contact form.
+admin, clearly labelled simulated/pending). Real bKash/Nagad rent collection
+needs a merchant account/business integration and is not included — **no
+real money moves**, and a pending record is not proof of payment. Small
+local-only extras remain: property categories, price alerts, and blocking.
+
+## Privacy notes
+
+- Real accounts, listings, applications, messages, contact messages and
+  uploads are stored in Supabase; Row Level Security limits each user to
+  their own private data (applications, inbox, saved rentals, payments).
+- The `property-photos` bucket is public (listing pictures); the
+  `verification-docs` bucket is private — verification pictures are for
+  owner/admin review only and are not shown on public listings.
+- Profile phone/email visibility follows the privacy toggles in the app;
+  contact details on a listing are what the owner chose to publish.
+- The frontend only ever uses the publishable/anon key. The secret /
+  service-role key must never be put in `app.js` or this repo, and no real
+  Gmail password is used anywhere — demo logins use a separate demo-only
+  password (hash only).
+- In demo mode everything stays in that browser's localStorage and
+  **Reset data** wipes it back to the sample listings.
 
 ## Deploy on GitHub Pages
 
