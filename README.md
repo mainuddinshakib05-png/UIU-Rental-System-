@@ -28,8 +28,10 @@ Live site: https://mainuddinshakib05-png.github.io/UIU-Rental-System-/
 - **Admin / Owner:** approvals (including **roommate post approvals** —
   approve, or reject with a required reason; the student is notified),
   reports/moderation, feedback, occupancy & revenue reports. Owner login is **only for the site owner** (admin role):
-  Student and Landlord accounts are rejected on the Owner tab, each role
-  must use its own tab, and nobody can register as Owner. In demo mode this
+  The login page shows Student and Landlord tabs, with a separate
+  Owner login button below the form opening its own Owner Login page.
+  Student and Landlord accounts are rejected there, each role
+  must use its own login, and nobody can register as Owner. In demo mode this
   is labelled **Admin (demo)**; with the backend connected, admin is a real
   account role in the database.
 - **Logged-in navigation:** after login the header right side shows the

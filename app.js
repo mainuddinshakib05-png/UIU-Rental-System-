@@ -17,7 +17,8 @@ function ensureListingCoords(){LISTINGS.forEach(function(l){var c=coordsOf(l);l.
 function backendConfigured(){return !!(SUPABASE_URL&&SUPABASE_ANON_KEY)}
 function isDemoOwner(){return state.currentEmail==="demo-owner"}
 function isDemoStudent(){return state.currentEmail==="demo-student"}
-function landlordApps(){var ids={};myListings().forEach(function(l){ids[l.id]=true});return state.applications.filter(function(a){return ids[a.listingId]||a.ownerEmail===state.currentEmail})}
+function appIsMine(a){if(typeof sbUser!=="undefined"&&sbUser&&a.studentId)return idEq(a.studentId,sbUser.id);if(a.studentEmail&&state.currentEmail)return a.studentEmail===state.currentEmail;return a.student===PEOPLE.student.name}
+function landlordApps(){var ids={};myListings().forEach(function(l){ids[l.id]=true;if(l.backendId)ids[l.backendId]=true});return state.applications.filter(function(a){return ids[a.listingId]||(a.ownerId&&typeof sbUser!=="undefined"&&sbUser&&idEq(a.ownerId,sbUser.id))||(a.ownerEmail&&state.currentEmail&&a.ownerEmail===state.currentEmail)})}
 function visibleRentalPosts(){if(state.role==="admin"||isDemoOwner())return rentalPosts();return rentalPosts().filter(function(r){return r.reviewerEmail&&r.reviewerEmail===state.currentEmail})}
 
 /* ============ UIU Rent (UIU Rent) — frontend project ============ */
@@ -65,7 +66,7 @@ function verifyOwnerPassword(password){
   var hex=Array.prototype.map.call(new Uint8Array(buf),function(b){return ("0"+b.toString(16)).slice(-2)}).join("");
   return hex===OWNER_PASSWORD_HASH})}
 var state={
- role:"guest",view:"home",loginChoice:"student",menuOpen:false,accountMenuOpen:false,authMsg:"",authMsgKind:"",contactMsg:"",loadingView:"",roomFilter:{area:"",budget:"",type:""},mapQ:"",mapMin:"",mapMax:"",visits:1,entered:{},
+ role:"guest",view:"home",loginChoice:"student",authPending:backendConfigured(),menuOpen:false,accountMenuOpen:false,authMsg:"",authMsgKind:"",contactMsg:"",loadingView:"",roomFilter:{area:"",budget:"",type:""},mapQ:"",mapMin:"",mapMax:"",visits:1,entered:{},
  detailId:1,detailImg:0,slot:"",
  filters:{q:"",area:"",cat:"",minRent:"",maxRent:"",maxDist:"",fac:"",avail:"",availability:""},sort:"newest",
  saved:[],compare:[],recent:[],alerts:[],accounts:{},currentEmail:"",forgotEmail:"",
@@ -177,7 +178,7 @@ function loadState(){
   if(!state.accounts||typeof state.accounts!=="object")state.accounts={};
   if(typeof state.currentEmail!=="string")state.currentEmail="";
   if(["guest","student","landlord","admin"].indexOf(state.role)<0)state.role="guest";
-  var known=["home","explore","detail","map","about","contact","community","roommates","wanted","messages","notifications","profile","support","privacy","terms","login","register","forgot","reset","student","student-apps","student-rental","student-saved","student-post","landlord","landlord-props","landlord-add","landlord-requests","landlord-verify","landlord-tenants","landlord-area","admin","admin-verify","admin-moderate","admin-feedback","admin-reports"];
+  var known=["home","explore","detail","map","about","contact","community","roommates","wanted","messages","notifications","profile","support","privacy","terms","login","owner-login","register","forgot","reset","student","student-apps","student-rental","student-saved","student-post","landlord","landlord-props","landlord-add","landlord-requests","landlord-verify","landlord-tenants","landlord-area","admin","admin-verify","admin-moderate","admin-feedback","admin-reports"];
   if(known.indexOf(state.view)<0)state.view="home";
   if(state.view.indexOf("student")===0&&state.role!=="student")state.view="home";
   if(state.view.indexOf("landlord")===0&&state.role!=="landlord")state.view="home";
@@ -244,7 +245,7 @@ function availabilityOf(l){if(l.status!=="Published")return l.status==="Paused"?
 function contactOf(l){return l.contact||"Log in as a verified student to see contact"}
 function maskPhone(x){x=String(x||"");if(!x||x.indexOf("X")>-1)return x;var d=x.replace(/\D/g,"");return d.length>=8?"+880 "+d.slice(-10,-8)+"XX-XXXXXX":x}
 function maskId(x){x=String(x||"—");if(x.indexOf("X")>-1||x==="—")return x;return x.slice(0,7)+"XXX"}
-function titleCase(n){return String(n||"").trim().toLowerCase().replace(/(^|\s)([a-z])/g,function(m,a,b){return a+b.toUpperCase()})}
+function titleCase(n){return String(n||"").trim().split(/\s+/).map(function(w){if(!w)return w;if(/^[A-Z]{2,}$/.test(w.replace(/[^A-Za-z]/g,"")))return w;return w.charAt(0).toUpperCase()+w.slice(1).toLowerCase()}).join(" ")}
 function skeletonHtml(label){return '<div class="card empty" role="status" aria-live="polite"><p class="loading-note" style="justify-content:center"><span class="spinner" aria-hidden="true"></span> Loading '+esc(label||"your data")+'…</p><div style="display:grid;gap:14px;margin-top:22px"><div style="height:18px;border-radius:999px;background:var(--sage)"></div><div style="height:18px;border-radius:999px;background:var(--sage);width:72%;margin:0 auto"></div><div style="height:110px;border-radius:16px;background:var(--sage)"></div></div></div>'}
 function dataLoading(k){return backendConfigured()&&state.dataLoading&&state.dataLoading[k]}
 function setDataLoading(k,v){state.dataLoading=state.dataLoading||{};state.dataLoading[k]=!!v}
@@ -509,7 +510,7 @@ function switchAccountModal(){
 function applyView(view,opts){
  opts=opts||{};
  if(!state.role)state.role="guest";
- if((view==="login"||view==="register"||view==="forgot")&&loggedIn()){switchAccountModal();return false}
+ if((view==="login"||view==="owner-login"||view==="register"||view==="forgot")&&loggedIn()){switchAccountModal();return false}
  var need=requiredRole(view);
  if(need==="inbox"&&!loggedIn()){gate("open your inbox","a Student or Landlord");return false}
  if(need==="account"&&state.role==="guest"){gate("view your profile","a Student or Landlord");return false}
@@ -578,7 +579,7 @@ function logout(){
  endSession();state.menuOpen=false;state.accountMenuOpen=false;
  go("home");
  if(backendConfigured()&&typeof sbFetchCommunity==="function"){sbFetchProfiles().then(function(){sbFetchCommunity();sbFetchWanted();sbFetchRoommates()})}
- toast("You have logged out. You are now browsing as a guest.")}
+ toast("Logged out.")}
 function accountBadge(view){
  if(view==="notifications")return unreadNotifs();
  if(view==="messages")return unreadMsgs();
@@ -606,7 +607,9 @@ function header(active){
  var dash={student:"student",landlord:"landlord",admin:"admin"}[state.role];
  function item(v,label){return '<button data-go="'+v+'" class="'+(active===v?"active":"")+'"'+(active===v?' aria-current="page"':"")+'>'+label+'</button>'}
  var right="";
- if(!loggedIn()){
+ if(!loggedIn()&&state.authPending){
+  right='<span class="auth-pending" role="status" aria-label="Checking your session"><span class="spinner" aria-hidden="true"></span></span>';
+ }else if(!loggedIn()){
   right='<button class="btn btn-outline btn-sm" data-go="login" data-auth-role="student">Login</button>'+
    '<button class="btn btn-dark btn-sm" data-go="register">Register</button>';
  }else{
@@ -628,7 +631,8 @@ function footer(){
   ?'<button data-go="'+dash+'">Dashboard</button><button data-go="profile">Profile</button>'+
    (isUser()?'<button data-go="student-saved">Saved</button><button data-go="student-post">My Rental Posts</button>':"")+
    '<button data-action="sign-out">Logout</button>'
-  :'<button data-go="login" data-auth-role="student">Student Login</button><button data-go="login" data-auth-role="landlord">Landlord Login</button><button data-go="login" data-auth-role="owner">Owner Login</button><button data-go="register">Register</button>';
+  :state.authPending?'<span class="muted small">Checking session…</span>'
+  :'<button data-go="login" data-auth-role="student">Student Login</button><button data-go="login" data-auth-role="landlord">Landlord Login</button><button data-go="owner-login">Owner Login</button><button data-go="register">Register</button>';
  return '<footer class="footer"><div class="footer-in"><div><button class="logo" data-go="home" style="color:#fff">'+house("lime")+'UIU Rent</button>'+
  '<p style="margin-top:14px;font-size:14px;max-width:30ch">Student rentals near United International University, Dhaka.</p></div>'+
  '<div><h3>Explore</h3><button data-go="home">Home</button><button data-go="explore">Explore Rentals</button><button data-go="map">Map</button><button data-go="community">Community</button><button data-go="roommates">Roommates</button><button data-go="wanted">Wanted</button></div>'+
@@ -1134,8 +1138,8 @@ function notificationsView(){
 function profileView(){
  var p=me(),pr=state.profile;
  var myPosts=state.posts.filter(minePost).length+state.wanted.filter(minePost).length;
- var myApps=isUser()?state.applications.filter(function(a){return a.student===p.name}).length:isOwner()?landlordApps().length:state.applications.length;
- var accepted=isOwner()?landlordApps().filter(function(a){return a.status==="Approved"}):state.applications.filter(function(a){return a.status==="Approved"&&a.student===p.name});
+ var myAppCount=isUser()?myAppsCount():isOwner()?landlordApps().length:state.applications.length;
+ var accepted=isOwner()?landlordApps().filter(function(a){return a.status==="Approved"}):myApps().filter(function(a){return a.status==="Approved"});
  return shell("profile",
  '<div class="sec-head"><div><h1>'+esc(p.name)+'</h1><p>'+esc(p.role)+' · '+esc(p.badge)+'</p></div>'+
  '<button class="btn btn-outline" data-action="sign-out">Logout</button></div>'+
@@ -1151,7 +1155,7 @@ function profileView(){
  '<div class="kv"><span>Show email on my posts</span><button class="toggle'+(pr.showEmail?" on":"")+'" data-privacy="showEmail" aria-label="Toggle email visibility"></button></div></section>'+
  '<div class="stack"><section class="card"><h2 style="margin-bottom:14px">My Activity</h2>'+
  '<div class="kv"><span class="muted">My posts</span><strong>'+myPosts+'</strong></div>'+
- '<div class="kv"><span class="muted">'+(isOwner()?"Rental requests received":"Applications")+'</span><strong>'+myApps+'</strong></div>'+
+ '<div class="kv"><span class="muted">'+(isOwner()?"Rental requests received":"Applications")+'</span><strong>'+myAppCount+'</strong></div>'+
  '<div class="kv"><span class="muted">Saved properties</span><strong>'+state.saved.length+'</strong></div>'+
  '<div class="kv"><span class="muted">Inbox conversations</span><strong>'+myConvs().length+'</strong></div>'+
  '<div class="kv"><span class="muted">Feedback given</span><strong>'+state.feedback.filter(function(f){return f.from===p.name}).length+'</strong></div>'+
@@ -1247,26 +1251,40 @@ function passwordField(id,label,placeholder,autocomplete){
  return '<div class="field"><label class="flabel" for="'+id+'">'+label+'</label><div class="password-wrap"><input id="'+id+'" type="password" placeholder="'+placeholder+'" autocomplete="'+autocomplete+'" required>'+
  '<button type="button" class="password-toggle" data-password-toggle="'+id+'" aria-pressed="false" aria-label="Show password">Show</button></div></div>'}
 function loginView(){
- var c=state.loginChoice==="landlord"?"landlord":state.loginChoice==="owner"?"owner":"student";
- var who=c==="student"?"Student":c==="landlord"?"Landlord":"Owner";
+ var c=state.loginChoice==="landlord"?"landlord":"student";
+ var who=c==="student"?"Student":"Landlord";
  return authShell(
  '<p class="eyebrow">Welcome back</p><h1>'+who+' Login</h1>'+
- '<p class="muted">'+(c==="student"?"Save, apply and track rentals.":c==="landlord"?"List properties and manage applications.":"Site owner only. Manage the whole platform.")+'</p>'+
+ '<p class="muted">'+(c==="student"?"Save, apply and track rentals.":"List properties and manage applications.")+'</p>'+
  authMessage()+
- '<div class="auth-tabs auth-tabs-3" role="tablist" aria-label="Login type">'+
+ '<div class="auth-tabs" role="tablist" aria-label="Login type">'+
  '<button class="auth-tab'+(c==="student"?" on":"")+'" data-login-choice="student" aria-pressed="'+(c==="student")+'">'+icon("grad",18)+' Student</button>'+
- '<button class="auth-tab'+(c==="landlord"?" on":"")+'" data-login-choice="landlord" aria-pressed="'+(c==="landlord")+'">'+icon("home",18)+' Landlord</button>'+
- '<button class="auth-tab'+(c==="owner"?" on":"")+'" data-login-choice="owner" aria-pressed="'+(c==="owner")+'">'+icon("shield",18)+' Owner</button></div>'+
+ '<button class="auth-tab'+(c==="landlord"?" on":"")+'" data-login-choice="landlord" aria-pressed="'+(c==="landlord")+'">'+icon("home",18)+' Landlord</button></div>'+
  '<form data-form="login" novalidate>'+
  '<div class="field"><label class="flabel" for="lemail">Email address</label><div class="icon-input">'+icon("mail")+'<input id="lemail" type="email" placeholder="you@example.com" autocomplete="email" value="" required></div></div>'+
  passwordField("lpass","Password","Your password","current-password")+
  '<div style="display:flex;justify-content:flex-end;margin:-4px 0 18px"><button type="button" class="linkbtn" data-go="forgot">Forgot password?</button></div>'+
  '<button class="btn btn-dark btn-block" type="submit">Login as '+who+' \u2192</button></form>'+
  (!backendConfigured()&&c==="student"?'<button class="btn btn-outline btn-block" type="button" data-action="demo-student" style="margin-top:12px">Use demo student account</button>':"")+
- (!backendConfigured()&&c==="owner"?'<button class="btn btn-outline btn-block" type="button" data-login-choice="admin" style="margin-top:12px">Use demo owner account (demo)</button>':"")+
  '<p class="muted small" style="text-align:center;margin-top:18px">New to UIU Rent? <button class="linkbtn" data-go="register">Create an account</button></p>'+
  '<p class="muted small" style="text-align:center;margin-top:8px">Just browsing? <button class="linkbtn" data-go="home">Continue as Guest</button></p>'+
- (c==="owner"?'<p class="muted tiny" style="text-align:center;margin-top:14px">Site owner (admin) only — landlords use the Landlord tab.</p>':""),
+ '<div style="border-top:1px solid var(--line);margin-top:22px;padding-top:18px;text-align:center">'+
+ '<button class="btn btn-outline btn-block" type="button" data-go="owner-login">'+icon("shield",17)+' Owner login</button>'+
+ '<p class="muted tiny" style="margin-top:8px">Site owner only.</p></div>',
+ "Find your place near campus.","Rentals near UIU with clear rent and distance.")}
+function ownerLoginView(){
+ return authShell(
+ '<p class="eyebrow">Site administration</p><h1>Owner Login</h1>'+
+ '<p class="muted">Site owner only. Manage the whole platform.</p>'+
+ authMessage()+
+ '<form data-form="login" novalidate style="margin-top:20px">'+
+ '<div class="field"><label class="flabel" for="lemail">Email address</label><div class="icon-input">'+icon("mail")+'<input id="lemail" type="email" placeholder="you@example.com" autocomplete="email" value="" required></div></div>'+
+ passwordField("lpass","Password","Your password","current-password")+
+ '<div style="display:flex;justify-content:flex-end;margin:-4px 0 18px"><button type="button" class="linkbtn" data-go="forgot">Forgot password?</button></div>'+
+ '<button class="btn btn-dark btn-block" type="submit">Login as Owner \u2192</button></form>'+
+ (!backendConfigured()?'<button class="btn btn-outline btn-block" type="button" data-login-choice="admin" style="margin-top:12px">Use demo owner account (demo)</button>':"")+
+ '<p class="muted tiny" style="text-align:center;margin-top:14px">Owner login is only for the site owner. Landlords use the Landlord login.</p>'+
+ '<p class="muted small" style="text-align:center;margin-top:16px"><button class="linkbtn" data-go="login" data-auth-role="student">\u2190 Student / Landlord login</button></p>',
  "Find your place near campus.","Rentals near UIU with clear rent and distance.")}
 function registerView(){
  var r=state.regRole==="landlord"?"landlord":"student";
@@ -1333,7 +1351,8 @@ function statCard(label,value,note){
  else if(/occupancy/.test(t))ic="chart";else if(/pending|approval/.test(t))ic="clock";
  else if(/available/.test(t))ic="check";
  return '<section class="stat"><span class="stat-ic" aria-hidden="true">'+icon(ic,20)+'</span><p class="muted small" style="font-weight:650">'+label+'</p><p class="bigstat" style="margin:8px 0 4px">'+value+'</p><p class="muted small">'+note+'</p></section>'}
-function myApps(){return state.applications.filter(function(a){return a.student===PEOPLE.student.name})}
+function myApps(){return state.applications.filter(appIsMine)}
+function myAppsCount(){return myApps().length}
 function acceptedApps(){return state.applications.filter(function(a){return a.status==="Approved"})}
 /* ---- Student ---- */
 function studentDash(){
@@ -1438,7 +1457,7 @@ function studentSaved(){
 /* ---- Student Rental Posting & Owner Verification ---- */
 var draftPhotos=[],draftVerify="",rentalMsg="",rentalErr="",verifyFilter="All",submittingRental=false;
 function rentalPosts(){return state.rentalPosts||[]}
-function myRentalPosts(){return rentalPosts().filter(function(r){return r.student===PEOPLE.student.name})}
+function myRentalPosts(){return rentalPosts().filter(function(r){if(typeof sbUser!=="undefined"&&sbUser&&r.studentId)return idEq(r.studentId,sbUser.id);return r.student===PEOPLE.student.name})}
 function pendingRentalPosts(){return visibleRentalPosts().filter(function(r){return r.status==="Pending"}).length}
 function rentalStatusNote(r){
  if(r.status==="Pending")return '<div class="status-note pending">'+icon("clock",17)+'<span><strong>Pending</strong> — The UIU Rent team is checking your post. It is not public yet.</span></div>';
@@ -1645,14 +1664,14 @@ function readRentalImage(file,cb){
 /* ---- Landlord ---- */
 function myListings(){return LISTINGS.filter(function(l){return l.ownerEmail?(l.ownerEmail===state.currentEmail||(typeof sbUser!=="undefined"&&sbUser&&l.ownerEmail===sbUser.id)||l.ownerId===state.currentEmail):(isDemoOwner()&&l.landlord===PEOPLE.landlord.name)})}
 function landlordDash(){
- var mine=myListings(),pending=landlordApps().filter(function(a){return a.status==="Pending"});
+ var mine=myListings(),pending=landlordApps().filter(function(a){return a.status==="Pending"}),pendingListings=mine.filter(function(l){return l.status==="Pending approval"}).length;
  var tenants=landlordApps().filter(function(a){return a.status==="Approved"}).length;
  return workspace("landlord","landlord",
  pageHead("Welcome, "+esc(PEOPLE.landlord.name),"Properties, applications and tenants.",pill(PEOPLE.landlord.badge,PEOPLE.landlord.badge==="Verified landlord"?"pill-lime":"pill-peach"))+
  (dataLoading("ownProperties")&&!mine.length?skeletonHtml("your dashboard"):"")+
  '<div class="stats">'+statCard("Properties",dataLoading("ownProperties")?"…":String(mine.length),"your listings")+
  statCard("Available",dataLoading("ownProperties")?"…":String(mine.filter(function(l){return availabilityOf(l)==="Available now"}).length),"open to students")+
- statCard("Pending",String(pending.length),pending.length?"waiting for you":"none pending")+
+ statCard("Pending applications",String(pending.length),(pending.length?"waiting for you":"none pending")+" · "+pendingListings+" listing"+(pendingListings===1?"":"s")+" pending owner approval")+
  statCard("Tenants",String(tenants),tenants?"approved rentals":"none yet")+'</div>'+
 '<div class="cols"><section class="card"><div class="card-head"><h2>Applications</h2><button class="dl" data-go="landlord-requests">Review all</button></div>'+
  (landlordApps().length?landlordApps().slice(0,4).map(function(a){return '<div class="kv"><span>'+esc(a.student)+' (Student) → '+esc(listingTitle(a))+'</span>'+statusPill(a.status)+'</div>'}).join("")
@@ -1669,7 +1688,7 @@ function landlordProps(){
  var active=state.view==="landlord-add"?"landlord-add":"landlord-props";
  return workspace("landlord",active,
  pageHead(active==="landlord-add"?"Add Property":"Properties","Add, edit and manage your rentals.",pill("Landlord","pill-peach"))+
- '<section class="card" style="margin-bottom:20px"><div class="card-head"><div><h2>Your Properties</h2><p class="muted small">Total properties: '+mine.length+' · Available properties: '+mine.filter(function(l){return availabilityOf(l)==="Available"}).length+'</p></div><button class="btn btn-dark btn-sm" data-go="landlord-add">＋ Add New Property</button></div>'+
+ '<section class="card" style="margin-bottom:20px"><div class="card-head"><div><h2>Your Properties</h2><p class="muted small">Total properties: '+mine.length+' · Available properties: '+mine.filter(function(l){return availabilityOf(l)==="Available now"}).length+'</p></div><button class="btn btn-dark btn-sm" data-go="landlord-add">＋ Add New Property</button></div>'+
  (dataLoading("ownProperties")&&!mine.length?skeletonHtml("your properties")
  :mine.length?table(["Property","Monthly Rent","Bed / Bath","Availability","Applications","Actions"],mine.map(function(l){
   var apps=state.applications.filter(function(a){return idEq(a.listingId,l.id)}).length;
@@ -1677,7 +1696,8 @@ function landlordProps(){
    taka(l.price),bedsOf(l)+" / "+bathsOf(l),pill(availabilityOf(l),availabilityOf(l)==="Available now"?"pill-lime":"pill-peach"),String(apps),
    '<span style="display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end"><button class="dl" data-detail="'+l.id+'">View Details</button><button class="dl" data-edit-listing="'+l.id+'">Edit Property</button>'+
    (l.status==="Published"?'<button class="dl" data-listing-status="'+l.id+':Paused">Mark Unavailable</button>'
-    :'<button class="dl" data-listing-status="'+l.id+':Published">Mark Available</button>')+
+    :l.status==="Paused"?'<button class="dl" data-listing-status="'+l.id+':Published">Mark Available</button>'
+    :'<span class="muted small">Awaiting owner approval — editing resubmits it for approval.</span>')+
    '<button class="dl" data-delete-listing="'+l.id+'" style="color:var(--red)">Delete Property</button></span>']}))
  :'<p class="muted small">No properties yet. Add your first property below.</p>')+'</section>'+
  '<section class="card" id="add-property-form"><div class="card-head"><div><h2>'+(ed?"Edit Property":"Add New Property")+'</h2><p class="muted small">'+(ed?"Update "+esc(ed.name)+".":"Complete every required field, preview the listing, then submit it for approval.")+'</p></div>'+
@@ -2092,11 +2112,11 @@ function pushMsg(conv,role,text){
  conv.unread[other]=(conv.unread[other]||0)+1}
 var VIEWS={home:homeView,explore:exploreView,detail:detailView,map:mapView,about:aboutView,contact:contactView,community:communityView,roommates:roommatesView,
  wanted:wantedView,messages:messagesView,notifications:notificationsView,profile:profileView,support:contactView,
- login:loginView,register:registerView,forgot:forgotView,reset:resetView,privacy:privacyView,terms:termsView,student:studentDash,"student-apps":studentApps,"student-rental":studentRental,
+ login:loginView,"owner-login":ownerLoginView,register:registerView,forgot:forgotView,reset:resetView,privacy:privacyView,terms:termsView,student:studentDash,"student-apps":studentApps,"student-rental":studentRental,
  "student-saved":studentSaved,"student-post":studentPostRental,landlord:landlordDash,"landlord-verify":landlordVerify,"landlord-props":landlordProps,"landlord-add":landlordProps,"landlord-requests":landlordRequests,
  "landlord-tenants":landlordTenants,"landlord-area":landlordArea,admin:adminDash,"admin-verify":adminVerify,
  "admin-moderate":adminModerate,"admin-feedback":adminFeedback,"admin-reports":adminReports};
-var VIEW_TITLES={home:"UIU Rent — Find Your Home Near UIU",explore:"Explore Rentals — UIU Rent",detail:"Rental details — UIU Rent",map:"Map — UIU Rent",community:"Community — UIU Rent",roommates:"Roommates — UIU Rent",wanted:"Wanted — UIU Rent",messages:"Inbox — UIU Rent",notifications:"Notifications — UIU Rent",profile:"Profile — UIU Rent",login:"Login — UIU Rent",register:"Register — UIU Rent",forgot:"Forgot Password — UIU Rent",reset:"Set New Password — UIU Rent",contact:"Contact — UIU Rent",about:"About — UIU Rent",privacy:"Privacy — UIU Rent",terms:"Terms — UIU Rent"};
+var VIEW_TITLES={home:"UIU Rent — Find Your Home Near UIU",explore:"Explore Rentals — UIU Rent",detail:"Rental details — UIU Rent",map:"Map — UIU Rent",community:"Community — UIU Rent",roommates:"Roommates — UIU Rent",wanted:"Wanted — UIU Rent",messages:"Inbox — UIU Rent",notifications:"Notifications — UIU Rent",profile:"Profile — UIU Rent",login:"Login — UIU Rent","owner-login":"Owner Login — UIU Rent",register:"Register — UIU Rent",forgot:"Forgot Password — UIU Rent",reset:"Set New Password — UIU Rent",contact:"Contact — UIU Rent",about:"About — UIU Rent",privacy:"Privacy — UIU Rent",terms:"Terms — UIU Rent"};
 var noSnapNextRender=false,clearSnapIds={};
 function clearSnap(ids){(ids||[]).forEach(function(id){clearSnapIds[id]=true;
  var el=document.getElementById(id);if(el)el.value=""})}
@@ -2141,14 +2161,15 @@ document.addEventListener("click",function(e){
  if(!t)return;
  var d=t.dataset;
  if(d.loginChoice){
-  if(d.loginChoice==="admin"){enterAs("admin","admin");toast("Owner login successful. Welcome to your Admin Dashboard! (demo)");return}
+  if(d.loginChoice==="admin"){enterAs("admin","admin");toast("Welcome, Owner.");return}
   var lem=document.getElementById("lemail");if(lem)state.loginEmail=lem.value;
   state.loginChoice=d.loginChoice;state.authMsg="";state.authMsgKind="";render();
   var em=document.getElementById("lemail");if(em)em.focus();
   return}
  if(d.go){state.accountMenuOpen=false;closeModal();closeFilterDrawer(true,true);
   if(d.go==="forgot"){var fe=document.getElementById("lemail");if(fe&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fe.value.trim()))state.forgotEmail=fe.value.trim()}
-  if(d.authRole){state.loginChoice=d.authRole;if(d.authRole!=="owner")state.regRole=d.authRole}
+  if(d.go==="owner-login")state.loginChoice="owner";
+  if(d.authRole){state.loginChoice=d.authRole;if(d.authRole!=="owner")state.regRole=d.authRole;if(d.authRole==="owner")d.go="owner-login"}
   if(d.go==="register"&&!d.authRole&&state.view!=="login")state.regRole="student";
   if(d.go==="register"&&state.view==="login"&&(state.loginChoice==="student"||state.loginChoice==="landlord"))state.regRole=state.loginChoice;
   go(d.go);
@@ -2288,7 +2309,7 @@ document.addEventListener("click",function(e){
  else if(a==="preview-property")propertyPreviewModal();
  else if(a==="clear-room-filters"){noSnapNextRender=true;state.roomFilter={area:"",budget:"",type:""};render()}
  else if(a==="clear-map-filters"){noSnapNextRender=true;state.mapQ="";state.mapMin="";state.mapMax="";state.mapBand=5;state.mapSel=0;state.mapCenter=null;render()}
- else if(a==="go-login"){closeModal();state.loginChoice=pendingGateRole||"student";if(state.loginChoice!=="owner")state.regRole=state.loginChoice;go("login")}
+ else if(a==="go-login"){closeModal();state.loginChoice=pendingGateRole||"student";if(state.loginChoice==="owner"){go("owner-login")}else{state.regRole=state.loginChoice;go("login")}}
  else if(a==="demo-student"){var dacc=demoStudentAccount();startSession("student","demo-student",dacc);enterAs("student","student")}
  else if(a==="sign-out"){closeModal();logout()}
  else if(a==="feedback"){
@@ -2382,14 +2403,14 @@ document.addEventListener("submit",function(e){
   if(!lpass){fieldError("lpass","Enter your password.");return}
   clearFieldErrors();
   if(isOwnerEmail(lemail)){
-   if(state.loginChoice==="owner"){state.authMsg="Owner login is only for the site owner. In demo mode, use the demo owner button below.";state.authMsgKind="error";render();window.scrollTo(0,0);return}
+   if(state.loginChoice==="owner"){state.authMsg="Owner login is only for the site owner. In demo mode, use the demo owner button on the Owner login page.";state.authMsgKind="error";render();window.scrollTo(0,0);return}
    if(state.loginChoice!=="landlord"){fieldError("lemail","This is a Landlord account. Use the Landlord tab.");return}
    if(ownerLoginBusy)return;
    ownerLoginBusy=true;
    verifyOwnerPassword(lpass).then(function(ok){
     ownerLoginBusy=false;
     if(ok){startSession("landlord","demo-owner",demoOwnerAccount());enterAs("landlord","landlord");
-     toast("Landlord login successful. Welcome to your Landlord Dashboard!")}
+     toast("Welcome back.")}
     else fieldError("lpass","Incorrect email or password.")},
    function(){ownerLoginBusy=false;
     fieldError("lpass","Landlord login needs a secure (HTTPS) connection.")});
@@ -2774,6 +2795,7 @@ function afterRender(){
    conversations, admin approvals/reports/payments. Payments are recorded
    as pending/simulated only.
    Real bKash/Nagad payment needs a merchant account and is NOT wired. */
+var pendingInitialView="";
 var sb=null,sbUser=null,sbProfile=null,sbNoticeShown=false,sbLocalSeq=500000,sbLoginExpect="",sbLoadFlight=null,sbRejectedLogin={id:"",at:0},sbRecoveryPending=/type=recovery/.test(String(location.hash||"")),sbAuthSettled=false,userNavigated=false;
 function sbReady(){return !!(backendConfigured()&&sb)}
 function sbUnavailable(){return backendConfigured()&&!sb}
@@ -2783,29 +2805,29 @@ function sbError(err,fallback){var msg=(err&&err.message)||fallback||"Backend re
 function sbInit(){
  if(!backendConfigured())return;
  if(!window.supabase||!window.supabase.createClient){
-  state.sbLoading=false;state.sbError="Backend could not load. Listings are unavailable right now — please retry.";
+  state.authPending=false;state.sbLoading=false;state.sbError="Backend could not load. Listings are unavailable right now — please retry.";
   if(!sbNoticeShown){sbNoticeShown=true;setTimeout(function(){toast("Backend could not load. Please check your connection and retry.")},400)}
   return;
  }
- try{sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY)}catch(err){sb=null;state.sbLoading=false;state.sbError="Could not connect to the backend. Please retry.";render();return}
+ try{sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY)}catch(err){sb=null;state.authPending=false;state.sbLoading=false;state.sbError="Could not connect to the backend. Please retry.";render();return}
  sbFetchProperties().then(function(){sbFetchPublic();sbFetchCategories()});
  sb.auth.getSession().then(function(res){
   sbAuthSettled=true;
   var session=res&&res.data&&res.data.session;
   if(sbRecoveryPending){state.view="reset";render();return}
   if(session&&session.user)sbLoadProfile(session.user,true);
-  else{var wasUser=state.role!=="guest";state.role="guest";state.currentEmail="";clearUserState();render();
+  else{state.authPending=false;pendingInitialView="";var wasUser=state.role!=="guest";state.role="guest";state.currentEmail="";clearUserState();state.view="home";state.loadingView="";try{history.replaceState(null,"","#/home")}catch(err){}render();
    if(wasUser)toast("Your session has expired. Please log in again.")}
- }).catch(function(err){state.sbError="Backend unreachable. Please retry.";render()});
+ }).catch(function(err){state.authPending=false;state.sbError="Backend unreachable. Please retry.";render()});
  if(sb.auth.onAuthStateChange)sb.auth.onAuthStateChange(function(_event,session){
   if(_event==="PASSWORD_RECOVERY"){sbRecoveryPending=true;sbUser=session?session.user:sbUser;state.view="reset";render();return}
   if(session&&session.user&&idEq(session.user.id,sbRejectedLogin.id)&&Date.now()-sbRejectedLogin.at<10000&&!sbLoginExpect)return;
   if(sbRecoveryPending&&session&&session.user){sbUser=session.user;state.view="reset";render();return}
   if(session&&session.user&&(!sbUser||sbUser.id!==session.user.id))sbLoadProfile(session.user,false,sbLoginExpect||undefined);
   if(!session){var wasLogged=!!sbUser||state.role!=="guest";sbUser=null;sbProfile=null;
-   if(wasLogged&&!sbRecoveryPending){state.role="guest";state.currentEmail="";clearUserState();state.view="home";
+   if(wasLogged&&!sbRecoveryPending){state.authPending=false;state.role="guest";state.currentEmail="";clearUserState();state.view="home";
     try{history.replaceState(null,"","#/home")}catch(err){}
-    render();toast("You have been logged out. Please log in again to continue.")}}
+    render();toast("Logged out. Please log in again.")}}
  });
 }
 function sbMapProperty(row,index){
@@ -2877,15 +2899,16 @@ function sbLoadProfile(user,restore,expect,stayView){
   var role=res.data.role==="admin"?"admin":res.data.role==="landlord"?"landlord":"student";
   if(expect&&role!==expect){
    var label=role==="admin"?"Owner":role==="landlord"?"Landlord":"Student";
-   var msg=expect==="admin"?"Owner login is only for the site owner.":"This is "+(label==="Owner"?"an ":"a ")+label+" account. Use the "+label+" tab.";
+   var msg=expect==="admin"?"Owner login is only for the site owner.":"This is "+(label==="Owner"?"an ":"a ")+label+" account. Use the "+(label==="Owner"?"Owner login page":label+" tab")+".";
    sbUser=null;sbProfile=null;sbLoginExpect="";sbRejectedLogin={id:user.id,at:Date.now()};
-   state.role="guest";state.currentEmail="";clearUserState();state.view="login";
+   state.authPending=false;state.role="guest";state.currentEmail="";clearUserState();state.view=expect==="admin"?"owner-login":"login";
    state.authMsg=msg;state.authMsgKind="error";
    return sb.auth.signOut().catch(function(){}).then(function(){
     render();var _am=document.getElementById("auth-msg");if(_am)_am.scrollIntoView({behavior:"smooth",block:"center"});else window.scrollTo(0,0);
     var pw=document.getElementById("lpass");if(pw)pw.focus();
     return {roleMismatch:true,role:role}});
   }
+  state.authPending=false;
   sbProfile=res.data;
   var acc={name:titleCase(sbProfile.name||user.email),role:role,verification:sbProfile.verification_status==="verified"?"Verified":"Pending",
    phone:sbProfile.phone||"",sid:sbProfile.student_id||"",saved:[],alerts:[],
@@ -2900,12 +2923,13 @@ function sbLoadProfile(user,restore,expect,stayView){
   if(sbRecoveryPending){state.view="reset";render()}
   else if(stayView){state.view=stayView;render();try{history.replaceState(null,"",hashFor(stayView))}catch(err){}}
   else if(!restore)go(role==="admin"?"admin":role);
-  else{state.view="home";render()}
-  if(expect&&!restore)toast(role==="admin"?"Owner login successful. Welcome to your Admin Dashboard!":
-   role==="landlord"?"Landlord login successful. Welcome to your Landlord Dashboard!":
-   "Student login successful. Welcome to your Student Dashboard!");
+  else if(pendingInitialView&&requiredRole(pendingInitialView)===role){var pv=pendingInitialView;pendingInitialView="";state.loadingView="";go(pv)}
+  else{pendingInitialView="";state.loadingView="";state.view="home";render()}
+  if(expect&&!restore)toast(role==="admin"?"Welcome, Owner.":
+   role==="landlord"?"Welcome back.":
+   "Welcome back.");
   return sbProfile;
- }).catch(function(err){sbUser=null;sbProfile=null;state.role="guest";state.currentEmail="";clearUserState();
+ }).catch(function(err){state.authPending=false;sbUser=null;sbProfile=null;state.role="guest";state.currentEmail="";clearUserState();
   state.authMsg="Could not load your profile. Please log in again.";state.authMsgKind="error";state.view="login";render();
   sbError(err,"Could not load your profile.");return null});
  var done=function(){if(sbLoadFlight===flight)sbLoadFlight=null};
@@ -2936,10 +2960,12 @@ function sbFetchNotifications(){
 }
 function sbFetchApplications(){
  if(!sbUser||!sbProfile)return Promise.resolve();
+ var forUser=sbUser.id;
  setDataLoading("applications",true);
  var q=sb.from("applications").select("*, properties(title,owner_id)").order("created_at",{ascending:false});
  q=(sbProfile.role==="landlord"?q.eq("owner_id",sbUser.id):sbProfile.role==="admin"?q:q.eq("student_id",sbUser.id));
  return q.then(function(res){
+  if(!sbUser||sbUser.id!==forUser)return;
   setDataLoading("applications",false);
   if(res.error)throw res.error;
   state.applications=(res.data||[]).map(function(a){
@@ -2948,7 +2974,7 @@ function sbFetchApplications(){
     submitted:new Date(a.created_at).toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric"}),
     moveIn:a.move_in_date?new Date(a.move_in_date).toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric"}):"Flexible",
     status:a.status==="approved"?"Approved":a.status==="rejected"?"Rejected":a.status==="under_review"?"Under Review":a.status==="cancelled"?"Cancelled":"Pending",
-    msg:a.message||"",reason:a.reject_reason||"",confirmed:!!a.confirmed,ownerEmail:a.owner_id||"",studentEmail:a.student_id,studentId:a.student_id,propertyBackendId:a.property_id};
+    msg:a.message||"",reason:a.reject_reason||"",confirmed:!!a.confirmed,ownerId:a.owner_id||"",ownerEmail:a.owner_id||"",studentEmail:a.student_id,studentId:a.student_id,propertyBackendId:a.property_id};
   });
   render();
  }).catch(function(err){setDataLoading("applications",false);render();sbError(err,"Could not load applications.")});
@@ -4215,6 +4241,12 @@ sbInit();
  var isAuthRedirect=/(access_token|refresh_token)=/.test(h)||/[#&?]code=/.test(h)||/type=(recovery|signup|magiclink|invite)/.test(h);
  var isRecovery=/type=recovery/.test(h);
  var authError=/error_description=([^&]+)/.exec(h);
+ var _initHash=h.replace(/^#\//,"").split("/")[0];
+ var _wsViews=["student","student-apps","student-rental","student-saved","student-post","landlord","landlord-props","landlord-add","landlord-requests","landlord-verify","landlord-tenants","landlord-area","admin","admin-verify","admin-moderate","admin-feedback","admin-reports","profile","messages","notifications"];
+ if(!isRecovery&&!isAuthRedirect&&backendConfigured()&&_wsViews.indexOf(_initHash)>-1){
+  pendingInitialView=_initHash;state.view=_initHash;state.loadingView=_initHash;render();
+  setTimeout(function(){if(state.authPending){state.authPending=false;pendingInitialView="";state.loadingView="";state.view="home";try{history.replaceState(null,"","#/home")}catch(err){}render()}},6000);
+  return}
  state.view=isRecovery?"reset":"home";state.loadingView="";render();
  if(authError){state.authMsg="That email link has expired or was already used. Please log in or request a new link.";
   state.authMsgKind="error";state.view="login";
