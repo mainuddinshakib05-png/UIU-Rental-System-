@@ -1842,3 +1842,248 @@ grant all on public.contact_messages, public.user_blocks, public.price_alerts
 -- Re-assert profile privacy after any earlier grant in this file.
 revoke select on public.profiles from public, anon;
 grant select on public.public_profiles to anon, authenticated;
+
+-- ============================================================================
+-- Phase 4 additions (2026-12-21): owner-approved student roommate posts
+-- with picture, and profile pictures for every role.
+-- Idempotent: safe to re-run the WHOLE file (earlier blocks recreate the
+-- looser Phase 1/2 roommate policies, this block then re-applies the
+-- strict ones, so the final state is always the Phase 4 state).
+-- Conventions as Phase 3: auth.uid() IS NULL = direct SQL / service_role
+-- and is allowed through guards; public.is_admin() is the site owner.
+-- ============================================================================
+
+-- ---------- roommate post columns ----------
+alter table public.roommate_profiles add column if not exists photo_url text;
+alter table public.roommate_profiles add column if not exists status text;
+alter table public.roommate_profiles add column if not exists rejection_reason text;
+alter table public.roommate_profiles add column if not exists reviewed_by uuid
+  references public.profiles(id) on delete set null;
+alter table public.roommate_profiles add column if not exists reviewed_at timestamptz;
+alter table public.roommate_profiles
+  add column if not exists updated_at timestamptz not null default now();
+
+-- Existing posts were already public: keep them visible as approved.
+-- (New rows get the 'pending' default set below; re-running this file
+-- never re-approves a post that is pending/rejected, because only
+-- NULL-status rows are touched here.)
+update public.roommate_profiles set status = 'approved' where status is null;
+
+alter table public.roommate_profiles alter column status set default 'pending';
+alter table public.roommate_profiles alter column status set not null;
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'roommate_profiles_status_check'
+      and conrelid = 'public.roommate_profiles'::regclass
+  ) then
+    alter table public.roommate_profiles
+      add constraint roommate_profiles_status_check
+      check (status in ('pending','approved','rejected'));
+  end if;
+end $$;
+create index if not exists roommate_profiles_status_idx
+  on public.roommate_profiles(status);
+create index if not exists roommate_profiles_student_idx
+  on public.roommate_profiles(student_id);
+
+-- ---------- profile picture column (exists since Phase 1; re-assert) ----------
+alter table public.profiles add column if not exists avatar_url text;
+
+-- Directory view must keep exposing avatar_url for community / roommate /
+-- inbox avatars (recreate in case the column was just added).
+create or replace view public.public_profiles
+with (security_invoker = false, security_barrier = true) as
+  select id, role, name, area, bio, avatar_url, verification_status,
+         show_phone, show_email, created_at
+  from public.profiles;
+revoke all on public.public_profiles from public, anon, authenticated;
+grant select on public.public_profiles to anon, authenticated;
+grant select on public.public_profiles to service_role;
+
+-- ============================================================================
+-- Roommate post RLS:
+--   SELECT  approved posts are public; a student also sees their own post
+--           in any status; the owner/admin sees all (approval queue).
+--   INSERT  students only, own row, starts pending (guard forces it).
+--   UPDATE  own row (edit -> back to pending, guard) or admin (approve /
+--           reject with reason).
+--   DELETE  own row or admin.
+-- ============================================================================
+alter table public.roommate_profiles enable row level security;
+
+drop policy if exists roommates_read on public.roommate_profiles;
+drop policy if exists roommates_write on public.roommate_profiles;
+drop policy if exists roommates_select on public.roommate_profiles;
+create policy roommates_select on public.roommate_profiles for select
+  using (status = 'approved'
+         or student_id = auth.uid()
+         or public.is_admin());
+drop policy if exists roommates_insert on public.roommate_profiles;
+create policy roommates_insert on public.roommate_profiles for insert
+  with check (student_id = auth.uid()
+              and public.my_role() = 'student'
+              and status = 'pending'
+              and rejection_reason is null
+              and reviewed_by is null
+              and reviewed_at is null);
+drop policy if exists roommates_update on public.roommate_profiles;
+create policy roommates_update on public.roommate_profiles for update
+  using (student_id = auth.uid() or public.is_admin())
+  with check (student_id = auth.uid() or public.is_admin());
+drop policy if exists roommates_delete on public.roommate_profiles;
+create policy roommates_delete on public.roommate_profiles for delete
+  using (student_id = auth.uid() or public.is_admin());
+
+-- Insert guard: a student post can never start approved/reviewed, even if
+-- the client sends those fields (upsert INSERT path included).
+create or replace function public.guard_roommate_post_insert()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is not null and not public.is_admin() then
+    if new.student_id is distinct from auth.uid() then
+      raise exception 'You can only post a roommate need as yourself';
+    end if;
+    if public.my_role() is distinct from 'student' then
+      raise exception 'Only students can post a roommate need';
+    end if;
+    new.status := 'pending';
+    new.rejection_reason := null;
+    new.reviewed_by := null;
+    new.reviewed_at := null;
+  end if;
+  new.updated_at := now();
+  return new;
+end $$;
+drop trigger if exists guard_roommate_post_insert on public.roommate_profiles;
+create trigger guard_roommate_post_insert before insert on public.roommate_profiles
+  for each row execute function public.guard_roommate_post_insert();
+
+-- Update guard:
+--   * student editing own post -> forced back to pending, review cleared
+--     (re-approval after every edit; cannot self-approve).
+--   * admin deciding -> status pending->approved/rejected only, rejection
+--     needs a reason, reviewed_by/at stamped by the trigger.
+--   * identity columns are immutable for everyone via the API.
+create or replace function public.guard_roommate_post_change()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then
+    new.updated_at := now();
+    return new;
+  end if;
+  if new.id is distinct from old.id
+     or new.student_id is distinct from old.student_id
+     or new.created_at is distinct from old.created_at then
+    raise exception 'Roommate post owner cannot be changed';
+  end if;
+  if public.is_admin() then
+    if new.status is distinct from old.status then
+      if old.status is distinct from 'pending'
+         or new.status not in ('approved','rejected') then
+        raise exception 'Only a pending roommate post can be approved or rejected';
+      end if;
+      if new.status = 'rejected'
+         and coalesce(btrim(new.rejection_reason), '') = '' then
+        raise exception 'A rejection reason is required';
+      end if;
+      if new.status = 'approved' then
+        new.rejection_reason := null;
+      end if;
+      new.reviewed_by := auth.uid();
+      new.reviewed_at := now();
+    end if;
+  else
+    if auth.uid() is distinct from old.student_id then
+      raise exception 'You can only edit your own roommate post';
+    end if;
+    new.status := 'pending';
+    new.rejection_reason := null;
+    new.reviewed_by := null;
+    new.reviewed_at := null;
+  end if;
+  new.updated_at := now();
+  return new;
+end $$;
+drop trigger if exists guard_roommate_post_change on public.roommate_profiles;
+create trigger guard_roommate_post_change before update on public.roommate_profiles
+  for each row execute function public.guard_roommate_post_change();
+
+-- ============================================================================
+-- Roommate requests: only to APPROVED posts.
+-- ============================================================================
+drop policy if exists roommate_requests_insert on public.roommate_requests;
+create policy roommate_requests_insert on public.roommate_requests for insert
+  with check (from_user = auth.uid() and status = 'sent'
+              and from_user is distinct from to_user
+              and exists (select 1 from public.roommate_profiles rp
+                          where rp.id = roommate_requests.roommate_profile_id
+                            and rp.student_id = roommate_requests.to_user
+                            and rp.status = 'approved'));
+
+create or replace function public.guard_roommate_request_insert()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  v_to uuid;
+  v_status text;
+begin
+  if auth.uid() is not null and not public.is_admin() then
+    if new.from_user is distinct from auth.uid() then
+      raise exception 'You can only send roommate requests as yourself';
+    end if;
+    select student_id, status into v_to, v_status
+    from public.roommate_profiles where id = new.roommate_profile_id;
+    if not found then
+      raise exception 'Roommate profile not found';
+    end if;
+    if v_status is distinct from 'approved' then
+      raise exception 'This roommate post is not approved yet';
+    end if;
+    if v_to is not distinct from auth.uid() then
+      raise exception 'You cannot send a roommate request to yourself';
+    end if;
+    new.to_user := v_to;              -- derived, client value ignored
+    new.status := 'sent';
+  end if;
+  return new;
+end $$;
+drop trigger if exists guard_roommate_request_insert on public.roommate_requests;
+create trigger guard_roommate_request_insert before insert on public.roommate_requests
+  for each row execute function public.guard_roommate_request_insert();
+
+-- ============================================================================
+-- Storage: profile + roommate pictures live in the public property-photos
+-- bucket, uploaded into the user's own folder (auth.uid()/...). Re-assert
+-- the policies so avatar/roommate uploads work for every role.
+-- ============================================================================
+insert into storage.buckets (id, name, public)
+values ('property-photos','property-photos',true)
+on conflict (id) do nothing;
+
+drop policy if exists property_photos_read on storage.objects;
+create policy property_photos_read on storage.objects for select
+  using (bucket_id = 'property-photos');
+drop policy if exists property_photos_insert on storage.objects;
+create policy property_photos_insert on storage.objects for insert
+  with check (bucket_id = 'property-photos' and auth.uid() is not null
+              and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists property_photos_update on storage.objects;
+create policy property_photos_update on storage.objects for update
+  using (bucket_id = 'property-photos'
+         and (storage.foldername(name))[1] = auth.uid()::text)
+  with check (bucket_id = 'property-photos'
+              and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists property_photos_delete on storage.objects;
+create policy property_photos_delete on storage.objects for delete
+  using (bucket_id = 'property-photos'
+         and ((storage.foldername(name))[1] = auth.uid()::text
+              or public.is_admin()));
+
+-- ============================================================================
+-- Grants (RLS above still restricts rows).
+-- ============================================================================
+grant select on public.roommate_profiles to anon;
+grant select, insert, update, delete on public.roommate_profiles to authenticated;
+grant all on public.roommate_profiles to service_role;
+grant select on public.public_profiles to anon, authenticated;
