@@ -32,6 +32,11 @@ Live site: https://mainuddinshakib05-png.github.io/UIU-Rental-System-/
   must use its own tab, and nobody can register as Owner. In demo mode this
   is labelled **Admin (demo)**; with the backend connected, admin is a real
   account role in the database.
+- **Logged-in navigation:** after login the header right side shows the
+  profile picture, name, role and a **Menu** button. All account options
+  (dashboard, profile, posts, inbox, notifications, logout — per role)
+  live inside that right-side slide-in menu; workspace pages are
+  full-width with no always-visible sidebar.
 - Hash routing (`#/explore`, `#/property/12`, …): Back/Forward work and
   listing links can be shared. Every **fresh entry lands on Home first**,
   even when the link carries a deep hash; in-site navigation and Back work
@@ -117,7 +122,7 @@ buttons are hidden, and community/roommates/wanted start empty with honest
 Every user (student, landlord, owner/admin) can edit their profile and
 add/change/remove their **profile picture**: it uploads to the
 `property-photos` storage bucket in the user's own folder, saves to
-`profiles.avatar_url`, and shows on the profile page, header/sidebar,
+`profiles.avatar_url`, and shows on the profile page, header/account menu,
 community posts/comments, roommate cards (a roommate post picture defaults
 to the profile picture) and inbox conversations. In demo mode the same
 flow works locally in the browser.
