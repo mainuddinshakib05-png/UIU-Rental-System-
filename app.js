@@ -478,7 +478,7 @@ function footer(){
  '</div><div style="border-top:1px solid rgba(255,255,255,.14)"><div style="max-width:1180px;margin:0 auto;padding:18px 28px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;font-size:13px"><span>\u00a9 2026 UIU Rent</span>'+
  '<span style="display:flex;gap:18px;flex-wrap:wrap"><button data-go="privacy" style="display:inline;padding:0;font-size:13px">Privacy</button>'+
  '<button data-go="terms" style="display:inline;padding:0;font-size:13px">Terms</button>'+
- '<button data-action="reset-demo" style="display:inline;padding:0;font-size:13px;text-decoration:underline">Reset data</button></span></div></div></footer>'}
+ (backendConfigured()?"":'<button data-action="reset-demo" style="display:inline;padding:0;font-size:13px;text-decoration:underline">Reset data</button>')+'</span></div></div></footer>'}
 function shell(active,inner){return header(active)+'<main class="wrap">'+inner+'</main>'+footer()}
 function ownerLine(l){
  return '<span class="owner-line"><span class="avatar sm dark">'+esc(initials(l.landlord))+'</span>'+
@@ -735,6 +735,10 @@ function detailView(){
  '<section class="sec"><div class="sec-head"><div><h2>Similar rentals</h2></div><button class="btn btn-outline" data-go="explore">See all ↗</button></div>'+
  '<div class="listings">'+published().filter(function(x){return x.id!==l.id}).sort(function(a,b){return (b.cat===l.cat)-(a.cat===l.cat)||Math.abs(a.price-l.price)-Math.abs(b.price-l.price)}).slice(0,3).map(listingCard).join("")+'</div></section>'+compareBar()
  )}
+function mapPreviewHtml(sel){
+ return '<strong>'+esc(sel.name)+'</strong> '+pill(sel.cat)+
+ '<p class="muted small" style="margin:8px 0 12px">'+esc(sel.area)+' · '+sel.dist.toFixed(1)+' km from UIU ('+walkMins(sel.dist)+' min walk) · '+taka(sel.price)+'/month · From '+esc(sel.opens)+' · Property Owner: '+esc(sel.landlord)+'</p>'+
+ '<button class="btn btn-dark btn-block" data-detail="'+sel.id+'">View Details \u2192</button>'}
 function mapView(){
  ensureListingCoords();
  var inBand=published().filter(function(l){
@@ -756,9 +760,7 @@ function mapView(){
  '<div style="display:flex;gap:12px;flex-wrap:wrap" aria-label="Category legend">'+activeCats().map(function(c){return '<span class="small" style="display:inline-flex;gap:6px;align-items:center"><span class="dot" style="background:'+catColor(c.name)+'"></span>'+esc(c.name)+'</span>'}).join("")+'</div></div>'+
  '<div class="map-grid"><section class="card"><h2>Rentals</h2><p class="muted small" style="margin-top:4px">'+inBand.length+' listings · Within '+state.mapBand+' km of UIU</p>'+
  (inBand.length?inBand.map(function(l){return '<button class="mini'+(l.id===state.mapSel?" sel":"")+'" data-pin="'+l.id+'"><span class="mini-top"><span style="display:inline-flex;gap:6px;align-items:center">'+pill(l.dist.toFixed(1)+" km · "+walkMins(l.dist)+" min walk")+'<span class="dot" style="background:'+catColor(l.cat)+'"></span></span><strong>'+taka(l.price)+'</strong></span><strong style="display:block">'+esc(l.name)+'</strong><span class="muted small">'+esc(l.area)+' · '+esc(l.cat)+' · '+ratingText(l)+'</span><span class="muted small" style="display:block">Property Owner: '+esc(l.landlord)+'</span><span class="meta-row"><span>'+icon("bed",15)+' '+bedsLabel(l)+'</span><span>'+icon("bath",15)+' '+bathsOf(l)+'</span></span></button>'}).join(""):emptyState("🗺","No properties on this map","Try another location or a wider rent range.",'<button class="btn btn-dark" data-action="clear-map-filters" style="margin-top:16px">Clear Map Filters</button>'))+
- (sel?'<div class="subcard" style="margin-top:18px"><strong>'+esc(sel.name)+'</strong> '+pill(sel.cat)+
- '<p class="muted small" style="margin:8px 0 12px">'+esc(sel.area)+' · '+sel.dist.toFixed(1)+' km from UIU ('+walkMins(sel.dist)+' min walk) · '+taka(sel.price)+'/month · From '+esc(sel.opens)+' · Property Owner: '+esc(sel.landlord)+'</p>'+
- '<button class="btn btn-dark btn-block" data-detail="'+sel.id+'">View Details \u2192</button></div>':"")+
+ (sel?'<div class="subcard" id="map-preview" style="margin-top:18px">'+mapPreviewHtml(sel)+'</div>':"")+
  '</section>'+
  '<section class="mapbox real-mapbox" aria-label="Real street map of rentals around UIU"><div id="real-map" class="real-map" role="region" aria-label="OpenStreetMap showing rentals around the UIU campus"></div>'+
  '<span class="map-tag">© OpenStreetMap contributors · UIU campus marked</span></section></div>'
@@ -1027,7 +1029,7 @@ function loginView(){
  '<button class="auth-tab'+(c==="landlord"?" on":"")+'" data-login-choice="landlord" aria-pressed="'+(c==="landlord")+'">'+icon("home",18)+' Landlord</button></div>'+
  '<form data-form="login" novalidate>'+
  '<div class="field"><label class="flabel" for="lemail">Email address</label><div class="icon-input">'+icon("mail")+'<input id="lemail" type="email" placeholder="you@example.com" autocomplete="email" value="" required></div></div>'+
- passwordField("lpass","Password","Enter your password","current-password")+
+ passwordField("lpass","Password","Your password","current-password")+
  '<div style="display:flex;justify-content:flex-end;margin:-4px 0 18px"><button type="button" class="linkbtn" data-go="forgot">Forgot password?</button></div>'+
  '<button class="btn btn-dark btn-block" type="submit">Login as '+who+' \u2192</button></form>'+
  (!backendConfigured()&&c==="student"?'<button class="btn btn-outline btn-block" type="button" data-action="demo-student" style="margin-top:12px">Use demo student account</button>':"")+
@@ -1049,9 +1051,9 @@ function registerView(){
  '<div class="field"><label class="flabel" for="rphone">Phone</label><input id="rphone" type="tel" placeholder="e.g. +880 17XX-XXXXXX" autocomplete="tel" value="'+esc((state.regDraft||{}).rphone||"")+'" required></div></div>'+
  (r==="student"?'<div class="field"><label class="flabel" for="rsid">UIU student ID</label><input id="rsid" type="text" placeholder="e.g. 011 242 0545" value="'+esc((state.regDraft||{}).rsid||"")+'" required></div>'
   :'<div class="field"><label class="flabel" for="rown">Property area / ownership information</label><input id="rown" type="text" placeholder="e.g. Bashundhara R/A — ownership documents available" value="'+esc((state.regDraft||{}).rown||"")+'" required></div>')+
- passwordField("rpass","Password","Create a password","new-password")+
+ passwordField("rpass","Password","Create password","new-password")+
  '<p class="muted tiny" style="margin:-8px 0 16px">Minimum 8 characters.</p>'+
- passwordField("rpass2","Confirm password","Repeat your password","new-password")+
+ passwordField("rpass2","Confirm password","Repeat password","new-password")+
  '<button class="btn btn-dark btn-block" type="submit">Create '+who+' Account →</button>'+
  '<p class="muted tiny" style="margin-top:12px;text-align:center">Accounts are verified before a badge is shown.</p></form>'+
  '<p class="muted small" style="text-align:center;margin-top:16px">Already have an account? <button class="linkbtn" data-go="login">Back to Login</button></p>',
@@ -1851,6 +1853,7 @@ document.addEventListener("click",function(e){
  if(d.go){closeModal();closeFilterDrawer(true,true);
   if(d.go==="forgot"){var fe=document.getElementById("lemail");if(fe&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fe.value.trim()))state.forgotEmail=fe.value.trim()}
   if(d.authRole){state.loginChoice=d.authRole;state.regRole=d.authRole}
+  if(d.go==="register"&&!d.authRole)state.regRole="student";
   go(d.go);
   if(d.scroll)setTimeout(function(){var el=document.getElementById(d.scroll);if(el)el.scrollIntoView({behavior:"smooth",block:"start"})},60);
   return}
@@ -2348,7 +2351,9 @@ function initLeafletMap(el,list,selectedId,zoom){
    var icon=L.divIcon({className:"rent-pin-wrap",html:'<span class="rent-pin" style="background:'+catColor(l.cat)+'">'+esc(taka(l.price))+'</span>',iconSize:[74,28],iconAnchor:[37,28]});
    var marker=L.marker([c.lat,c.lng],{icon:icon}).addTo(map);
    marker.bindPopup("<strong>"+esc(l.name)+"</strong><br>"+esc(l.area)+" · "+esc(l.cat)+"<br>"+esc(taka(l.price))+"/month · "+l.dist.toFixed(1)+" km from UIU<br><a href=\"#/property/"+l.id+"\">View details</a>");
-   marker.on("click",function(){state.mapSel=l.id});
+   marker.on("click",function(){state.mapSel=l.id;
+   var pv=document.getElementById("map-preview");if(pv)pv.innerHTML=mapPreviewHtml(l);
+   document.querySelectorAll("[data-pin]").forEach(function(b){b.classList.toggle("sel",parseInt(b.dataset.pin,10)===l.id)})});
    if(l.id===selectedId)setTimeout(function(){try{marker.openPopup()}catch(e){}},250);
   });
   if(bounds.length>1)map.fitBounds(bounds,{padding:[35,35],maxZoom:15});

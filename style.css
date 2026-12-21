@@ -638,3 +638,8 @@ input[aria-invalid="true"],textarea[aria-invalid="true"],select[aria-invalid="tr
 .map-fallback a{font-weight:750;color:var(--green)}
 .real-mapbox .map-tag{z-index:500;pointer-events:none}
 @media(max-width:760px){.real-mapbox,.real-map{min-height:430px}.detail-real-map{min-height:260px;height:260px}}
+
+/* password placeholder fits beside Show/Hide toggle */
+.password-wrap input{padding-right:72px}
+.password-wrap input::placeholder{font-size:14px;text-overflow:ellipsis}
+.password-toggle{min-width:52px;padding:8px}
