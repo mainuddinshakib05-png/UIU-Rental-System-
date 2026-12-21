@@ -463,7 +463,7 @@ function paidFor(appId,month){return state.payments.find(function(x){return idEq
 function pendingApprovals(){return state.pendingLandlords.filter(function(x){return x.status==="Pending"}).length+
  state.pendingTenants.filter(function(x){return x.status==="Pending"}).length+
  LISTINGS.filter(function(l){return l.status==="Pending approval"}).length+
- pendingRoommates().length+pendingRentalPosts().length+state.payments.filter(function(x){return x.status==="Pending"}).length}
+ pendingRoommates().length+pendingRentalPosts()+state.payments.filter(function(x){return x.status==="Pending"}).length}
 function ratingSummary(listingId){
  var rs=state.ratings.filter(function(r){return idEq(r.listingId,listingId)});
  if(!rs.length)return null;
@@ -1808,29 +1808,137 @@ function visitsChart(){
  var days=visitDays(),max=Math.max.apply(null,days.map(function(d){return d.value}).concat([1]));
  return '<div class="visit-bars">'+days.map(function(d){
   return '<div class="bar-col"><span>'+d.value+'</span><div class="bar" style="height:'+Math.max(3,Math.round(d.value/max*130))+'px;background:'+(d.label==="Today"?"#1B4436":"#D8DECE")+'"></div><span>'+d.label+'</span></div>'}).join("")+'</div>'}
+/* ---- Admin analytics dashboard (phase 9) ---- */
+function admDay(s){
+ if(!s)return null;s=String(s).trim();var now=new Date(),d;
+ if(/^today/i.test(s))d=now;
+ else if(/^yesterday/i.test(s))d=new Date(now.getTime()-864e5);
+ else{var m=/(\d+)\s*(hour|day|week)s?\s*ago/i.exec(s);
+  if(m){var n=+m[1];d=new Date(now.getTime()-(m[2]==="hour"?n*36e5:m[2]==="day"?n*864e5:n*6048e5))}
+  else if(/last week/i.test(s))d=new Date(now.getTime()-6048e5);
+  else d=new Date(s)}
+ if(isNaN(d))return null;
+ return new Date(d.getFullYear(),d.getMonth(),d.getDate())}
+function admDonut(title,segs,centerLabel,emptyText){
+ var total=segs.reduce(function(t,s){return t+s.value},0);
+ var label=title+": "+(total?segs.filter(function(s){return s.value>0}).map(function(s){return s.label+" "+s.value}).join(", "):emptyText);
+ var circ=2*Math.PI*62,off=0,ring;
+ if(total){ring=segs.filter(function(s){return s.value>0}).map(function(s){
+   var len=s.value/total*circ;
+   var c='<circle cx="85" cy="85" r="62" fill="none" stroke="'+s.color+'" stroke-width="24" stroke-dasharray="'+Math.max(len-2.5,0.5)+" "+(circ-len+2.5)+'" stroke-dashoffset="'+(-off)+'" transform="rotate(-90 85 85)"><title>'+esc(s.label)+": "+s.value+"</title></circle>";
+   off+=len;return c}).join("")}
+ else ring='<circle cx="85" cy="85" r="62" fill="none" stroke="#E3E9D8" stroke-width="24"/>';
+ return '<div class="adm-donut"><svg width="170" height="170" viewBox="0 0 170 170" role="img" aria-label="'+esc(label)+'">'+ring+
+ '<text x="85" y="88" text-anchor="middle" font-size="36" font-weight="850" fill="#16241C" font-family="Inter,sans-serif">'+total+'</text>'+
+ '<text x="85" y="110" text-anchor="middle" font-size="11.5" fill="#66766A" font-family="Inter,sans-serif">'+esc(centerLabel)+"</text></svg>"+
+ '<div class="adm-legend">'+(total?segs.map(function(s){
+   return '<div class="adm-leg"><span class="dot" style="background:'+s.color+'"></span><span>'+esc(s.label)+'</span><b>'+s.value+'</b><span class="muted small">'+Math.round(s.value/total*100)+"%</span></div>"}).join("")
+  :'<p class="muted small">'+esc(emptyText)+"</p>")+"</div></div>"}
+function admBars(rows,emptyText){
+ var total=rows.reduce(function(t,r){return t+r.value},0),max=Math.max.apply(null,rows.map(function(r){return r.value}).concat([1]));
+ if(!total)return '<p class="muted small adm-empty">'+esc(emptyText)+"</p>";
+ return '<div class="adm-hbars">'+rows.map(function(r){
+  return '<div class="adm-hrow"><span class="adm-hlabel">'+esc(r.label)+'</span>'+
+  '<span class="hbar adm-hbar" role="img" aria-label="'+esc(r.label+": "+r.value+(r.note?", "+r.note:""))+'"><i style="width:'+Math.round(r.value/max*100)+"%;background:"+r.color+'"></i></span>'+
+  "<b>"+r.value+"</b>"+(r.note?'<span class="muted small adm-hnote">'+esc(r.note)+"</span>":"")+"</div>"}).join("")+"</div>"}
+function admKpi(ic,label,value,note,go,scroll,alert){
+ var inner='<span class="stat-ic" aria-hidden="true">'+icon(ic,20)+'</span><p class="muted small" style="font-weight:650">'+label+
+ (alert&&+value>0?' <span class="adm-badge">'+value+" waiting</span>":"")+'</p><p class="bigstat" style="margin:8px 0 4px">'+value+'</p><p class="muted small">'+note+"</p>";
+ var cls="stat adm-kpi"+(alert&&+value>0?" adm-alert":"");
+ return go?'<button type="button" class="'+cls+'" data-go="'+go+'"'+(scroll?' data-scroll="'+scroll+'"':"")+' aria-label="'+esc(label+": "+value+". "+note)+'">'+inner+"</button>"
+  :'<section class="'+cls+'">'+inner+"</section>"}
+function admActivity7(){
+ var now=new Date(),days=[],events=[];
+ for(var i=6;i>=0;i--){var d=new Date(now.getFullYear(),now.getMonth(),now.getDate()-i);
+  days.push({date:d,label:i===0?"Today":d.toLocaleDateString("en-GB",{weekday:"short"}),value:0})}
+ state.applications.forEach(function(a){events.push(admDay(a.submitted))});
+ state.posts.forEach(function(p){events.push(admDay(p.time))});
+ LISTINGS.forEach(function(l){events.push(admDay(l.createdAt))});
+ rentalPosts().forEach(function(r){events.push(admDay(r.submitted))});
+ events.forEach(function(d){if(!d)return;days.forEach(function(day){if(day.date.getTime()===d.getTime())day.value++})});
+ return days}
 function adminDash(){
- var students=(typeof sbAdminCounts!=="undefined"&&sbAdminCounts)?sbAdminCounts.students:(state.entered.student?1:0),landlords=(typeof sbAdminCounts!=="undefined"&&sbAdminCounts)?sbAdminCounts.landlords:(state.entered.landlord?1:0);
+ var backendCounts=(typeof sbAdminCounts!=="undefined"&&sbAdminCounts)?sbAdminCounts:null;
+ var demoAccts=Object.keys(state.accounts||{}).map(function(k){return state.accounts[k]});
+ var students=backendCounts?backendCounts.students:demoAccts.filter(function(a){return a.role==="student"}).length+(state.entered.student?1:0);
+ var landlords=backendCounts?backendCounts.landlords:demoAccts.filter(function(a){return a.role==="landlord"}).length+(state.entered.landlord?1:0);
+ var owners=backendCounts?backendCounts.admins:1;
+ var pub=published(),pendApps=state.applications.filter(function(a){return a.status==="Pending"}).length;
+ var openReports=state.reports.filter(function(r){return r.status==="Open"}).length;
+ var userNote=backendCounts?"registered accounts":"demo accounts this session";
+ /* listings by area: top 5 + Other */
+ var areaCount={};pub.forEach(function(l){areaCount[l.area]=(areaCount[l.area]||0)+1});
+ var areaSegs=AREAS.map(function(a){return{label:a.name,value:areaCount[a.name]||0,color:a.color}})
+  .concat(Object.keys(areaCount).filter(function(n){return !AREAS.some(function(a){return a.name===n})})
+   .map(function(n){return{label:n,value:areaCount[n],color:"#9AA78F"}}))
+  .filter(function(s){return s.value>0}).sort(function(a,b){return b.value-a.value});
+ if(areaSegs.length>5){var other=areaSegs.slice(5).reduce(function(t,s){return t+s.value},0);
+  areaSegs=areaSegs.slice(0,5).concat([{label:"Other areas",value:other,color:"#C9D2B8"}])}
+ var appSegs=[["Pending","#F2A03D"],["Approved","#2A7F62"],["Rejected","#B3402A"],["Cancelled","#9AA78F"]]
+  .map(function(x){return{label:x[0],color:x[1],value:state.applications.filter(function(a){return a.status===x[0]}).length}});
+ var typeRows={};pub.forEach(function(l){if(!typeRows[l.cat])typeRows[l.cat]={label:l.cat,value:0,sum:0,color:catColor(l.cat)};typeRows[l.cat].value++;typeRows[l.cat].sum+=l.price});
+ var typeList=Object.keys(typeRows).map(function(k){var r=typeRows[k];r.note="avg "+taka(Math.round(r.sum/r.value/100)*100);return r})
+  .sort(function(a,b){return b.value-a.value});
+ var bands=[["Under ৳5,000",0,4999],["৳5,000–8,000",5000,8000],["৳8,000–12,000",8001,12000],["৳12,000+",12001,Infinity]]
+  .map(function(b,i){return{label:b[0],color:["#8FAE7C","#2A7F62","#1B4436","#F2A03D"][i],
+   value:pub.filter(function(l){return l.price>=b[1]&&l.price<=b[2]}).length}});
+ var days=admActivity7(),dayMax=Math.max.apply(null,days.map(function(d){return d.value}).concat([1]));
+ var dayTotal=days.reduce(function(t,d){return t+d.value},0);
+ var queues=[
+  ["Landlord accounts",state.pendingLandlords.filter(function(x){return x.status==="Pending"}).length,"approvals-users"],
+  ["Student accounts",state.pendingTenants.filter(function(x){return x.status==="Pending"}).length,"approvals-users"],
+  ["Property listings",LISTINGS.filter(function(l){return l.status==="Pending approval"}).length,"approvals-properties"],
+  ["Student rental posts",pendingRentalPosts(),"approvals-rental"],
+  ["Roommate posts",pendingRoommates().length,"approvals-roommate"],
+  ["Payment confirmations",state.payments.filter(function(x){return x.status==="Pending"}).length,"approvals-payments"]];
+ var recent=[];
+ state.applications.forEach(function(a){var l=listing(a.listingId);
+  recent.push({date:admDay(a.submitted),text:a.student+" applied for "+(l?l.name:"a listing")+" · "+a.status})});
+ state.posts.forEach(function(p){recent.push({date:admDay(p.time),text:p.author+" posted in Community · "+p.type})});
+ LISTINGS.forEach(function(l){if(l.createdAt)recent.push({date:admDay(l.createdAt),text:l.name+" listed in "+l.area+" · "+taka(l.price)+"/month"})});
+ rentalPosts().forEach(function(r){recent.push({date:admDay(r.submitted),text:r.student+" posted a rental for approval · "+r.title})});
+ recent=recent.filter(function(r){return r.date}).sort(function(a,b){return b.date-a.date}).slice(0,5);
  return workspace("admin","admin",
- pageHead("Admin dashboard","Approve landlord and student accounts, manage categories, and generate occupancy and revenue reports.",pill("Administrator"))+
- (pendingApprovals()?'<div class="banner-pale" style="margin-top:0;margin-bottom:20px"><strong>'+pendingApprovals()+' approvals waiting.</strong><span class="muted">Landlord legitimacy &amp; proximity, student IDs and new listings need your review.</span><button class="btn btn-dark btn-sm" data-go="admin-verify" style="margin-left:auto">Review approvals →</button></div>':"")+
- '<div class="stats">'+statCard("Page views (this session)",String(state.visits),"session only — not total traffic")+
- statCard("Listings",String(published().length),"published rentals")+
- statCard("Confirmed rent recorded",taka(earnings()),"confirmed payments only")+
- statCard("Total earnings",taka(earnings()),"total rent received")+'</div>'+
- '<div class="stats">'+statCard("Students",String(students),(typeof sbAdminCounts!=="undefined"&&sbAdminCounts)?"registered accounts":"logged in this session")+
- statCard("Landlords",String(landlords),(typeof sbAdminCounts!=="undefined"&&sbAdminCounts)?"registered accounts":"logged in this session")+
- statCard("Listings",String(published().length),"published near UIU")+
- statCard("Applications",String(state.applications.length),state.applications.filter(function(a){return a.status==="Pending"}).length+" pending")+'</div>'+
- '<div class="stats stats3">'+statCard("Feedback",String(state.feedback.length),"from students & landlords")+
- statCard("Ratings",String(state.ratings.length),"property + property-owner ratings")+
- statCard("Open reports",String(state.reports.filter(function(r){return r.status==="Open"}).length),"needs moderation")+'</div>'+
- '<div class="cols"><section class="card"><div class="card-head"><div><h2>Page views (this session)</h2><p class="muted small">Session only — earlier days are not tracked.</p></div></div>'+visitsChart()+'</section>'+
- '<section class="card"><div class="card-head"><h2>Send announcement</h2></div>'+
+ pageHead("Admin dashboard","Your platform at a glance — users, listings, approvals and revenue.",pill("Administrator"))+
+ (pendingApprovals()?'<div class="banner-pale" style="margin-top:0;margin-bottom:20px"><strong>'+pendingApprovals()+' approvals waiting.</strong><span class="muted">Accounts, listings, posts and payments need your review.</span><button class="btn btn-dark btn-sm" data-go="admin-verify" style="margin-left:auto">Review approvals →</button></div>':"")+
+ '<div class="adm-kpis">'+
+ admKpi("users","Total users",String(students+landlords+owners),students+" students · "+landlords+" landlords · "+owners+" owner")+
+ admKpi("home","Published listings",String(pub.length),"live near UIU · "+Object.keys(areaCount).length+" areas","explore")+
+ admKpi("shield","Pending approvals",String(pendingApprovals()),pendingApprovals()?"tap to review now":"all caught up","admin-verify",null,true)+
+ admKpi("doc","Applications",String(state.applications.length),pendApps+" pending · "+state.applications.filter(function(a){return a.status==="Approved"}).length+" approved")+
+ admKpi("wallet","Revenue collected",taka(earnings()),"confirmed payments only","admin-reports")+
+ admKpi("flag","Reports open",String(openReports),openReports?"needs moderation":"no open reports","admin-moderate",null,true)+
+ "</div>"+
+ '<div class="adm-charts">'+
+ '<section class="card"><div class="card-head"><div><h2>Listings by area</h2><p class="muted small">Published rentals near UIU.</p></div></div>'+
+ admDonut("Listings by area",areaSegs,"published listings","No published listings yet.")+"</section>"+
+ '<section class="card"><div class="card-head"><div><h2>Users by role</h2><p class="muted small">'+(backendCounts?"Registered accounts.":"Demo accounts this session.")+"</p></div></div>"+
+ admDonut("Users by role",[{label:"Students",value:students,color:"#2A7F62"},{label:"Landlords",value:landlords,color:"#F2A03D"},{label:"Owner",value:owners,color:"#1B4436"}],"total users","No users yet.")+"</section>"+
+ '<section class="card"><div class="card-head"><div><h2>Applications by status</h2><p class="muted small">Every rental application so far.</p></div></div>'+
+ admDonut("Applications by status",appSegs,"applications","No applications yet — students will apply from listing pages.")+"</section>"+
+ '<section class="card"><div class="card-head"><div><h2>Listings by type</h2><p class="muted small">Published count and average rent.</p></div></div>'+
+ admBars(typeList,"No published listings yet.")+"</section></div>"+
+ '<div class="adm-charts">'+
+ '<section class="card"><div class="card-head"><div><h2>Activity — last 7 days</h2><p class="muted small">Applications, community posts, new listings and rental posts.</p></div></div>'+
+ (dayTotal?'<div class="visit-bars adm-days" role="img" aria-label="Activity last 7 days: '+days.map(function(d){return d.label+" "+d.value}).join(", ")+'">'+days.map(function(d){
+   return '<div class="bar-col"><span>'+d.value+'</span><div class="bar" style="height:'+Math.max(3,Math.round(d.value/dayMax*130))+"px;background:"+(d.label==="Today"?"#1B4436":"#A9C48E")+'"></div><span>'+d.label+"</span></div>"}).join("")+"</div>"
+  :'<p class="muted small adm-empty">No activity in the last 7 days yet. New applications and posts will appear here.</p>')+"</section>"+
+ '<section class="card"><div class="card-head"><div><h2>Rent range</h2><p class="muted small">Published listings by monthly rent.</p></div></div>'+
+ admBars(bands,"No published listings yet.")+"</section></div>"+
+ '<div class="cols" style="margin-bottom:20px"><section class="card"><div class="card-head"><div><h2>Approvals queue</h2><p class="muted small">Only you approve these.</p></div>'+pill(pendingApprovals()+" pending",pendingApprovals()?"pill-peach":"")+"</div>"+
+ queues.map(function(q){return '<div class="adm-queue"><span>'+q[0]+'</span><b class="'+(q[1]?"adm-qn":"muted")+'">'+q[1]+'</b>'+
+  '<button class="btn '+(q[1]?"btn-dark":"btn-outline")+' btn-sm" data-go="admin-verify" data-scroll="'+q[2]+'">Review</button></div>'}).join("")+"</section>"+
+ '<section class="card"><div class="card-head"><div><h2>Recent activity</h2><p class="muted small">Latest applications, posts and listings.</p></div></div>'+
+ (recent.length?'<ul class="adm-recent">'+recent.map(function(r){
+   return "<li><span>"+esc(r.text)+'</span><span class="muted small">'+esc(r.date.toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"}))+"</span></li>"}).join("")+"</ul>"
+  :(state.activity&&state.activity.length?'<ul class="adm-recent">'+state.activity.slice(0,5).map(function(a){return "<li><span>"+esc(a)+"</span></li>"}).join("")+"</ul>"
+   :'<p class="muted small adm-empty">Nothing yet. New applications, posts and listings will show here.</p>'))+"</section></div>"+
+ '<div class="cols"><section class="card"><div class="card-head"><h2>Send announcement</h2></div>'+
  '<form data-form="announce"><div class="field"><label class="flabel" for="ann">Announcement to all students</label><textarea id="ann" placeholder="e.g. Verification desk open this week in the main building." required></textarea></div>'+
- '<button class="btn btn-dark" type="submit">Publish announcement</button></form>'+
- '<hr class="divider"><h3 style="margin-bottom:8px">Quick links</h3>'+
+ '<button class="btn btn-dark" type="submit">Publish announcement</button></form></section>'+
+ '<section class="card"><div class="card-head"><div><h2>Quick links</h2><p class="muted small">Feedback, ratings, reports and revenue.</p></div></div>'+
  '<div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn btn-outline btn-sm" data-go="admin-feedback">Feedback &amp; ratings ('+(state.feedback.length+state.ratings.length)+')</button>'+
- '<button class="btn btn-outline btn-sm" data-go="admin-moderate">Reports ('+state.reports.filter(function(r){return r.status==="Open"}).length+' open)</button>'+
+ '<button class="btn btn-outline btn-sm" data-go="admin-moderate">Reports ('+openReports+' open)</button>'+
  '<button class="btn btn-outline btn-sm" data-go="admin-reports">Occupancy &amp; revenue reports</button></div>'+
  '<p class="muted tiny" style="margin-top:14px">Admin cannot read private student ↔ landlord inbox conversations — only reports and feedback.</p></section></div>')}
 function rentalApprovalsHtml(){

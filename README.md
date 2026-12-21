@@ -25,7 +25,12 @@ Live site: https://mainuddinshakib05-png.github.io/UIU-Rental-System-/
   verified, add/edit/delete properties (with optional latitude/longitude map
   pin), review applications to own properties only, tenants & rent tracking,
   rental verification requests, area insights.
-- **Admin / Owner:** approvals (including **roommate post approvals** —
+- **Admin / Owner:** analytics dashboard with KPI cards (users, listings,
+  pending approvals, applications, revenue, reports) and charts — listings
+  by area, users by role, applications by status (donuts), listings by
+  type, rent range and last-7-days activity (bars) — plus an approvals
+  queue summary and recent activity, all from real data. Approvals
+  (including **roommate post approvals** —
   approve, or reject with a required reason; the student is notified),
   reports/moderation, feedback, occupancy & revenue reports. Owner login is **only for the site owner** (admin role):
   The login page shows Student and Landlord tabs, with a separate
