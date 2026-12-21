@@ -265,6 +265,9 @@ td{padding:14px 12px 14px 0;border-bottom:1px solid #EEF1E6;vertical-align:middl
 .mini-map .campus{left:50%;top:50%;background:var(--green);color:#fff}
 .mini-map .home-pin{left:68%;top:32%;background:#fff;color:var(--green);box-shadow:0 4px 16px rgba(27,68,54,.18)}
 .auth-tabs{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:18px 0}
+.auth-tabs-3{grid-template-columns:1fr 1fr 1fr;gap:8px}
+.auth-tabs-3 .auth-tab{padding:13px 4px;font-size:14px}
+@media(max-width:420px){.auth-tabs-3 .auth-tab{font-size:12.5px;gap:5px}}
 .auth-tab{border:1.5px solid var(--line);background:#fff;border-radius:14px;padding:15px 10px;font-weight:800;color:var(--muted)}
 .auth-tab.on{background:var(--pale);border-color:#9CC184;color:var(--green)}
 .auth-tab span{display:block;font-size:12px;font-weight:600;margin-top:3px}

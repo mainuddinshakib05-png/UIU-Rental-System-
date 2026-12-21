@@ -51,9 +51,13 @@ email and payment are simulated. Demo accounts:
 
 - **Demo student:** “Use demo student account” button on the Student login tab
   (seeded applications, saved rentals, rent paid).
-- **Demo owner:** the configured owner email with its separate demo password
-  (only a SHA-256 hash is in the code — never a real Gmail password).
-- **Admin (demo):** one-click demo dashboard, clearly labelled as demo.
+- **Demo landlord:** the configured owner email with its separate demo
+  password on the Landlord login tab (only a SHA-256 hash is in the code —
+  never a real Gmail password).
+- **Demo owner:** “Use demo owner account (demo)” button on the Owner login
+  tab. Owner login is only for the site owner (admin role); Student and
+  Landlord accounts are rejected there, and each role must use its own tab.
+  Registration is Student or Landlord only — nobody can register as Owner.
 
 New registrations always start with a clean, empty account and
 “Verification pending”. Footer **Reset data** restores the original listings.
