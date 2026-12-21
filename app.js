@@ -2542,7 +2542,7 @@ document.addEventListener("submit",function(e){
   if(role==="landlord"&&!sbVal("rown"))return fieldError("rown","Enter your property area or ownership information.");
   if(pass.length<8)return fieldError("rpass","Password must be at least 8 characters.");
   if(pass!==pass2)return fieldError("rpass2","Passwords do not match.");
-  sb.auth.signUp({email:email,password:pass,options:{data:{name:name,role:role}}}).then(function(res){
+  sb.auth.signUp({email:email,password:pass,options:{data:{name:name,role:role},emailRedirectTo:location.origin+location.pathname}}).then(function(res){
    if(res.error)throw res.error;
    var user=res.data&&res.data.user;
    if(!user||!res.data.session){state.authMsg="Account created. Please check your email to confirm, then log in.";state.authMsgKind="success";go("login");return}
