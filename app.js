@@ -960,7 +960,7 @@ function roommatesView(){
   '<select id="rmarea" aria-label="Preferred area"><option value="">Any area</option>'+AREAS.map(function(a){return '<option'+(rf.area===a.name?' selected':'')+'>'+a.name+'</option>'}).join("")+'</select>'+
   '<select id="rmbudget" aria-label="Budget"><option value="">Any budget</option>'+[4000,6000,8000,10000,15000].map(function(b){return '<option value="'+b+'"'+(rf.budget===String(b)?' selected':'')+'>Up to '+taka(b)+'</option>'}).join("")+'</select>'+
   '<select id="rmtype" aria-label="Room type"><option value="">Any room type</option>'+['Shared','Mess','Apartment share'].map(function(t){return '<option'+(rf.type===t?' selected':'')+'>'+t+'</option>'}).join("")+'</select>'+
- '<button class="btn btn-dark" type="submit">Filter</button></div></form>'+
+ '<span style="display:flex;gap:8px"><button class="btn btn-dark" type="submit">Filter</button><button class="btn btn-outline" type="button" data-action="clear-room-filters">Clear Filters</button></span></div></form>'+
   (roommates.length?'<div class="people">'+roommates.map(function(r){return roommateCard(r)}).join("")+'</div>'
   :emptyState("🧑‍🤝‍🧑",approved.length?"No roommates match those filters":"No approved roommate posts yet",
     approved.length?"Try another area, budget or room type.":"No roommate posts yet — be the first to post your roommate need below.",
