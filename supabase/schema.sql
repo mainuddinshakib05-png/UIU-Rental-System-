@@ -576,3 +576,15 @@ select * from (values
           type, area, address, lat, lng, beds, baths, facilities, rules, photos,
           available_from, featured, status)
 where not exists (select 1 from public.properties p where p.title = seed.title);
+
+-- ============================================================================
+-- Data API grants (required for PostgREST / supabase-js access).
+-- Grants only allow reaching the tables; Row-Level Security policies above
+-- still restrict which rows each role can see or change.
+-- ============================================================================
+grant usage on schema public to anon, authenticated;
+grant select on public.properties, public.profiles, public.community_posts,
+  public.community_comments, public.wanted_posts, public.roommate_profiles
+  to anon;
+grant select, insert, update, delete on public.profiles, public.properties, public.rental_posts, public.applications, public.saved, public.conversations, public.messages, public.notifications, public.wanted_posts, public.roommate_profiles, public.community_posts, public.community_comments, public.community_likes, public.reports, public.payments, public.maintenance_requests to authenticated;
+grant all on public.profiles, public.properties, public.rental_posts, public.applications, public.saved, public.conversations, public.messages, public.notifications, public.wanted_posts, public.roommate_profiles, public.community_posts, public.community_comments, public.community_likes, public.reports, public.payments, public.maintenance_requests to service_role;
