@@ -701,3 +701,1144 @@ grant select, insert, update, delete on public.ratings, public.feedback,
   public.roommate_requests, public.wanted_offers to authenticated;
 grant all on public.ratings, public.feedback, public.roommate_requests,
   public.wanted_offers to service_role;
+
+-- ============================================================================
+-- Phase 3 additions (2026-12-21): auth-profile trigger, profile privacy,
+-- approval-bypass hardening, contact messages, user blocks, price alerts.
+-- Idempotent: safe to re-run the WHOLE file (earlier blocks recreate the
+-- looser Phase 1/2 policies, this block then re-applies the strict ones,
+-- so the final state is always the Phase 3 state). Compatible with live
+-- data (admin-owned published seed listings, existing admin profile).
+--
+-- Conventions used by every guard below:
+--   * auth.uid() IS NULL means direct SQL / service_role (SQL Editor, seed
+--     inserts, admin promotion by hand) and is allowed through. Anon API
+--     callers also have a null uid, but they hold no INSERT/UPDATE grants
+--     on the protected tables (only contact_messages INSERT), so RLS +
+--     grants still block them.
+--   * public.is_admin() may do anything a guard restricts for others.
+-- ============================================================================
+
+-- ---------- new columns on existing tables ----------
+alter table public.notifications
+  add column if not exists sender_id uuid references public.profiles(id) on delete set null;
+create index if not exists notifications_sender_idx on public.notifications(sender_id);
+alter table public.messages
+  add column if not exists read_at timestamptz;
+
+-- ============================================================================
+-- 1. Auto-create public.profiles row when an auth user signs up.
+--    Role comes from raw_user_meta_data but ONLY student/landlord are
+--    honoured -- 'admin' in metadata is downgraded to 'student'.
+--    verification_status always starts 'pending'.
+-- ============================================================================
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into public.profiles
+    (id, role, name, phone, student_id, ownership_info, verification_status)
+  values (
+    new.id,
+    case when new.raw_user_meta_data ->> 'role' in ('student','landlord')
+         then new.raw_user_meta_data ->> 'role'
+         else 'student' end,
+    coalesce(new.raw_user_meta_data ->> 'name',
+             new.raw_user_meta_data ->> 'full_name', ''),
+    new.raw_user_meta_data ->> 'phone',
+    new.raw_user_meta_data ->> 'student_id',
+    new.raw_user_meta_data ->> 'ownership_info',
+    'pending'
+  )
+  on conflict (id) do nothing;
+  return new;
+end $$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- Backfill any auth user who somehow has no profile yet (no-op if none).
+insert into public.profiles (id, role, name, verification_status)
+select u.id,
+       case when u.raw_user_meta_data ->> 'role' in ('student','landlord')
+            then u.raw_user_meta_data ->> 'role' else 'student' end,
+       coalesce(u.raw_user_meta_data ->> 'name',
+                u.raw_user_meta_data ->> 'full_name', ''),
+       'pending'
+from auth.users u
+on conflict (id) do nothing;
+
+-- ============================================================================
+-- 2. Profile privacy.
+--    public.profiles (phone, student_id, ownership_info, ...) is readable
+--    ONLY by its owner or an admin. Everyone else (including anon) reads
+--    the safe directory columns through public.public_profiles.
+--    The view is security_invoker=false (the default): it runs as its
+--    owner (postgres) and therefore bypasses profiles RLS, but it only
+--    ever exposes the columns listed here. It is read-only for API roles.
+-- ============================================================================
+create or replace view public.public_profiles
+with (security_invoker = false, security_barrier = true) as
+  select id, role, name, area, bio, avatar_url, verification_status,
+         show_phone, show_email, created_at
+  from public.profiles;
+
+revoke all on public.public_profiles from public, anon, authenticated;
+grant select on public.public_profiles to anon, authenticated;
+grant select on public.public_profiles to service_role;
+
+drop policy if exists profiles_read on public.profiles;
+create policy profiles_read on public.profiles for select
+  using (auth.uid() = id or public.is_admin());
+drop policy if exists profiles_insert_own on public.profiles;
+create policy profiles_insert_own on public.profiles for insert
+  with check (auth.uid() = id
+              and role in ('student','landlord')
+              and verification_status = 'pending');
+drop policy if exists profiles_update_own on public.profiles;
+create policy profiles_update_own on public.profiles for update
+  using (auth.uid() = id or public.is_admin())
+  with check (auth.uid() = id or public.is_admin());
+-- profiles_delete_admin (Phase 1) is unchanged.
+
+-- Anon must not reach the base table at all; authenticated keeps table
+-- SELECT but RLS above limits it to own row / admin, so other users'
+-- phone/student_id are never exposed. Directory reads use the view.
+revoke select on public.profiles from public, anon;
+grant select, insert, update, delete on public.profiles to authenticated;
+
+-- guard_profile_change: allow direct SQL (auth.uid() null) so the owner
+-- can promote/verify by hand, exactly like guard_property_change.
+create or replace function public.guard_profile_change()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is not null and not public.is_admin() then
+    if new.id is distinct from old.id then
+      raise exception 'Profile id cannot be changed';
+    end if;
+    if new.role is distinct from old.role then
+      raise exception 'Only an admin can change account roles';
+    end if;
+    if new.verification_status is distinct from old.verification_status then
+      raise exception 'Only an admin can change verification status';
+    end if;
+  end if;
+  new.updated_at = now();
+  return new;
+end $$;
+drop trigger if exists guard_profile_change on public.profiles;
+create trigger guard_profile_change before update on public.profiles
+  for each row execute function public.guard_profile_change();
+
+-- Insert guard: a self-inserted profile can never start verified/admin.
+-- (The auth trigger inserts with auth.uid() null and already forces
+-- student/landlord + pending; this covers direct API inserts.)
+create or replace function public.guard_profile_insert()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is not null and not public.is_admin() then
+    if new.id is distinct from auth.uid() then
+      raise exception 'You can only create your own profile';
+    end if;
+    if new.role not in ('student','landlord') then
+      raise exception 'Role must be student or landlord';
+    end if;
+    new.verification_status := 'pending';
+  end if;
+  return new;
+end $$;
+drop trigger if exists guard_profile_insert on public.profiles;
+create trigger guard_profile_insert before insert on public.profiles
+  for each row execute function public.guard_profile_insert();
+
+-- ============================================================================
+-- 3. Properties: new listings start pending/unfeatured/unverified and
+--    owned by the creator (admin excepted). Only admin publishes,
+--    features, or marks owner_verified.
+-- ============================================================================
+drop policy if exists properties_insert on public.properties;
+create policy properties_insert on public.properties for insert
+  with check (
+    public.is_admin()
+    or (auth.uid() = owner_id
+        and public.my_role() = 'landlord'
+        and status = 'pending'
+        and featured = false
+        and owner_verified = false));
+-- properties_read / properties_update / properties_delete unchanged
+-- (published public; owner or admin update/delete).
+
+create or replace function public.guard_property_insert()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is not null and not public.is_admin() then
+    if new.owner_id is distinct from auth.uid() then
+      raise exception 'You can only create listings for yourself';
+    end if;
+    if public.my_role() <> 'landlord' then
+      raise exception 'Only landlords can create listings';
+    end if;
+    new.status := 'pending';
+    new.featured := false;
+    new.owner_verified := false;
+  end if;
+  return new;
+end $$;
+drop trigger if exists guard_property_insert on public.properties;
+create trigger guard_property_insert before insert on public.properties
+  for each row execute function public.guard_property_insert();
+
+create or replace function public.guard_property_change()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is not null and not public.is_admin() then
+    if new.owner_id is distinct from old.owner_id then
+      raise exception 'Listing owner cannot be changed';
+    end if;
+    if new.featured is distinct from old.featured then
+      raise exception 'Only an admin can feature a listing';
+    end if;
+    if new.owner_verified is distinct from old.owner_verified then
+      raise exception 'Only an admin can change owner verification';
+    end if;
+    if new.status is distinct from old.status then
+      -- Owners may pause/rent/resubmit, never publish or reject.
+      if not (
+        (old.status = 'published' and new.status in ('paused','rented'))
+        or (old.status = 'paused'   and new.status in ('pending','rented'))
+        or (old.status = 'rented'   and new.status = 'pending')
+        or (old.status = 'rejected' and new.status = 'pending')
+        or (old.status = 'pending'  and new.status = 'paused')
+      ) then
+        raise exception 'Only an admin can publish or reject a listing';
+      end if;
+    end if;
+  end if;
+  new.updated_at = now();
+  return new;
+end $$;
+drop trigger if exists guard_property_change on public.properties;
+create trigger guard_property_change before update on public.properties
+  for each row execute function public.guard_property_change();
+
+-- ============================================================================
+-- 4. Applications: start pending + unconfirmed, student = self,
+--    owner_id is derived from the property (never trusted from client),
+--    property must be published. Transitions:
+--      student: pending/under_review/approved(unconfirmed) -> cancelled;
+--               approved + confirmed false -> true (confirm rental).
+--      owner/admin: pending -> under_review/approved/rejected, etc.
+--    A student can never approve/reject/confirm-before-approval.
+-- ============================================================================
+drop policy if exists applications_insert on public.applications;
+create policy applications_insert on public.applications for insert
+  with check (public.is_admin()
+              or (student_id = auth.uid()
+                  and status = 'pending'
+                  and confirmed = false));
+drop policy if exists applications_update on public.applications;
+create policy applications_update on public.applications for update
+  using (student_id = auth.uid() or owner_id = auth.uid() or public.is_admin())
+  with check (student_id = auth.uid() or owner_id = auth.uid() or public.is_admin());
+drop policy if exists applications_delete on public.applications;
+create policy applications_delete on public.applications for delete
+  using (public.is_admin()
+         or (student_id = auth.uid()
+             and status in ('pending','cancelled','rejected')));
+
+create or replace function public.guard_application_insert()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  v_owner uuid;
+  v_status text;
+begin
+  if auth.uid() is not null and not public.is_admin() then
+    if new.student_id is distinct from auth.uid() then
+      raise exception 'You can only apply for yourself';
+    end if;
+    select owner_id, status into v_owner, v_status
+    from public.properties where id = new.property_id;
+    if not found then
+      raise exception 'Property not found';
+    end if;
+    if v_status <> 'published' then
+      raise exception 'You can only apply to a published listing';
+    end if;
+    if v_owner is not distinct from auth.uid() then
+      raise exception 'You cannot apply to your own listing';
+    end if;
+    new.owner_id := v_owner;          -- derived, client value ignored
+    new.status := 'pending';
+    new.confirmed := false;
+    new.reject_reason := null;
+  end if;
+  return new;
+end $$;
+drop trigger if exists guard_application_insert on public.applications;
+create trigger guard_application_insert before insert on public.applications
+  for each row execute function public.guard_application_insert();
+
+create or replace function public.guard_application_change()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then
+    new.updated_at = now(); return new;
+  end if;
+  -- Identity fields are immutable for everyone via the API.
+  if new.student_id is distinct from old.student_id
+     or new.property_id is distinct from old.property_id
+     or new.owner_id is distinct from old.owner_id then
+    raise exception 'Application student/property/owner cannot be changed';
+  end if;
+  if new.confirmed and new.status <> 'approved' then
+    raise exception 'Only an approved application can be confirmed';
+  end if;
+
+  if public.is_admin() then
+    new.updated_at = now(); return new;
+  end if;
+
+  if auth.uid() = old.owner_id then
+    -- Owner decides; cannot touch the student's fields or confirmation.
+    if new.confirmed is distinct from old.confirmed
+       or new.student_name is distinct from old.student_name
+       or new.student_id_text is distinct from old.student_id_text
+       or new.department is distinct from old.department
+       or new.phone is distinct from old.phone
+       or new.move_in_date is distinct from old.move_in_date
+       or new.message is distinct from old.message then
+      raise exception 'Owners can only change application status/reject reason';
+    end if;
+    if new.status is distinct from old.status and not (
+         (old.status = 'pending'      and new.status in ('under_review','approved','rejected'))
+      or (old.status = 'under_review' and new.status in ('pending','approved','rejected'))
+      or (old.status = 'approved' and not old.confirmed and new.status = 'rejected')
+      or (old.status = 'rejected'     and new.status = 'under_review')
+    ) then
+      raise exception 'Invalid application status change';
+    end if;
+  elsif auth.uid() = old.student_id then
+    if new.reject_reason is distinct from old.reject_reason then
+      raise exception 'Students cannot change the reject reason';
+    end if;
+    -- Confirm rental: the one forward step a student may take,
+    -- and only after the owner/admin approved.
+    if new.confirmed is distinct from old.confirmed then
+      if not (old.confirmed = false and new.confirmed = true
+              and old.status = 'approved' and new.status = 'approved') then
+        raise exception 'You can only confirm an approved application';
+      end if;
+    end if;
+    if new.status is distinct from old.status then
+      if not (new.status = 'cancelled' and not old.confirmed
+              and old.status in ('pending','under_review','approved')) then
+        raise exception 'Students can only cancel their own application';
+      end if;
+    end if;
+    -- Application details freeze once decided.
+    if old.status not in ('pending','under_review') and (
+         new.student_name is distinct from old.student_name
+      or new.student_id_text is distinct from old.student_id_text
+      or new.department is distinct from old.department
+      or new.phone is distinct from old.phone
+      or new.move_in_date is distinct from old.move_in_date
+      or new.message is distinct from old.message) then
+      raise exception 'Application details cannot be edited after a decision';
+    end if;
+  else
+    raise exception 'Not allowed to change this application';
+  end if;
+  new.updated_at = now();
+  return new;
+end $$;
+drop trigger if exists guard_application_change on public.applications;
+create trigger guard_application_change before update on public.applications
+  for each row execute function public.guard_application_change();
+
+-- ============================================================================
+-- 5. Rental posts (student-posted rentals): start pending, review is
+--    ADMIN-ONLY (landlords no longer review or see pending posts /
+--    verification photos). Accepted posts are publicly readable so they
+--    can appear in Explore; pending/rejected only student + admin.
+--    Students may edit their own post only while it is still pending.
+-- ============================================================================
+drop policy if exists rental_posts_read on public.rental_posts;
+create policy rental_posts_read on public.rental_posts for select
+  using (status = 'accepted' or student_id = auth.uid() or public.is_admin());
+drop policy if exists rental_posts_insert on public.rental_posts;
+create policy rental_posts_insert on public.rental_posts for insert
+  with check (public.is_admin()
+              or (student_id = auth.uid() and status = 'pending'));
+drop policy if exists rental_posts_update on public.rental_posts;
+create policy rental_posts_update on public.rental_posts for update
+  using (student_id = auth.uid() or public.is_admin())
+  with check (student_id = auth.uid() or public.is_admin());
+-- rental_posts_delete (own or admin) unchanged.
+grant select on public.rental_posts to anon;
+
+create or replace function public.guard_rental_post_insert()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is not null and not public.is_admin() then
+    if new.student_id is distinct from auth.uid() then
+      raise exception 'You can only post a rental for yourself';
+    end if;
+    new.status := 'pending';
+    new.reject_reason := null;
+    new.reviewed_by := null;
+  end if;
+  return new;
+end $$;
+drop trigger if exists guard_rental_post_insert on public.rental_posts;
+create trigger guard_rental_post_insert before insert on public.rental_posts
+  for each row execute function public.guard_rental_post_insert();
+
+create or replace function public.guard_rental_post_change()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then
+    new.updated_at = now(); return new;
+  end if;
+  if new.student_id is distinct from old.student_id then
+    raise exception 'Rental post student cannot be changed';
+  end if;
+  if public.is_admin() then
+    if new.status is distinct from old.status
+       and new.status in ('accepted','rejected') then
+      new.reviewed_by := auth.uid();
+    end if;
+    new.updated_at = now(); return new;
+  end if;
+  -- Student editing own post: no status/review fields, pending only.
+  if auth.uid() is distinct from old.student_id then
+    raise exception 'Only an admin can review rental posts';
+  end if;
+  if old.status <> 'pending' then
+    raise exception 'A reviewed rental post cannot be edited';
+  end if;
+  if new.status is distinct from old.status
+     or new.reject_reason is distinct from old.reject_reason
+     or new.reviewed_by is distinct from old.reviewed_by then
+    raise exception 'Only an admin can review rental posts';
+  end if;
+  new.updated_at = now();
+  return new;
+end $$;
+drop trigger if exists guard_rental_post_change on public.rental_posts;
+create trigger guard_rental_post_change before update on public.rental_posts
+  for each row execute function public.guard_rental_post_change();
+
+-- ============================================================================
+-- 6. Payments: payer (student_id) = self, start 'pending' (the table has
+--    no 'confirmed' status; admin confirm = 'paid', reject = 'failed').
+--    owner_id derived from the property; application must be the payer's.
+--    Only admin updates. Duplicate guard: one active payment per
+--    application+month (and per student+property+month).
+-- ============================================================================
+drop policy if exists payments_insert on public.payments;
+create policy payments_insert on public.payments for insert
+  with check (public.is_admin()
+              or (student_id = auth.uid() and status = 'pending'));
+drop policy if exists payments_update on public.payments;
+create policy payments_update on public.payments for update
+  using (public.is_admin()) with check (public.is_admin());
+-- payments_read unchanged (student / owner / admin).
+
+create or replace function public.guard_payment_insert()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  v_app_student uuid;
+  v_app_property uuid;
+  v_owner uuid;
+begin
+  if auth.uid() is not null and not public.is_admin() then
+    if new.student_id is distinct from auth.uid() then
+      raise exception 'You can only record payments for yourself';
+    end if;
+    new.status := 'pending';
+    if new.application_id is not null then
+      select student_id, property_id into v_app_student, v_app_property
+      from public.applications where id = new.application_id;
+      if not found or v_app_student is distinct from auth.uid() then
+        raise exception 'Payment application must be your own';
+      end if;
+      if new.property_id is not null
+         and new.property_id is distinct from v_app_property then
+        raise exception 'Payment property does not match the application';
+      end if;
+      new.property_id := coalesce(new.property_id, v_app_property);
+    end if;
+    if new.property_id is not null then
+      select owner_id into v_owner
+      from public.properties where id = new.property_id;
+      new.owner_id := v_owner;        -- derived, client value ignored
+    else
+      new.owner_id := null;
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists guard_payment_insert on public.payments;
+create trigger guard_payment_insert before insert on public.payments
+  for each row execute function public.guard_payment_insert();
+
+create or replace function public.guard_payment_change()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then
+    return new;
+  end if;
+  if not public.is_admin() then
+    raise exception 'Only an admin can confirm or reject a payment';
+  end if;
+  if new.student_id is distinct from old.student_id
+     or new.property_id is distinct from old.property_id
+     or new.owner_id is distinct from old.owner_id
+     or new.application_id is distinct from old.application_id
+     or new.amount is distinct from old.amount
+     or new.month is distinct from old.month
+     or new.method is distinct from old.method
+     or new.reference is distinct from old.reference then
+    raise exception 'Payment details cannot be edited; only its status';
+  end if;
+  if new.status is distinct from old.status and not (
+       (old.status in ('pending','simulated') and new.status in ('paid','failed'))
+    or (old.status = 'paid'   and new.status = 'refunded')
+    or (old.status = 'failed' and new.status = 'pending')
+  ) then
+    raise exception 'Invalid payment status change';
+  end if;
+  return new;
+end $$;
+drop trigger if exists guard_payment_change on public.payments;
+create trigger guard_payment_change before update on public.payments
+  for each row execute function public.guard_payment_change();
+
+-- One active payment per application + month. 'simulated' is included
+-- alongside pending/paid so legacy simulated rows also block duplicates;
+-- there is no 'confirmed' payment status in this schema.
+create unique index if not exists payments_one_active_per_application_month
+  on public.payments (application_id, month)
+  where application_id is not null and month is not null
+    and status in ('pending','paid','simulated');
+create unique index if not exists payments_one_active_per_student_property_month
+  on public.payments (student_id, property_id, month)
+  where property_id is not null and month is not null
+    and status in ('pending','paid','simulated');
+
+-- ============================================================================
+-- 7. Reports: reporter = self, start 'open'; admin resolves/dismisses.
+-- ============================================================================
+drop policy if exists reports_insert on public.reports;
+create policy reports_insert on public.reports for insert
+  with check (reporter_id = auth.uid() and status = 'open');
+drop policy if exists reports_update on public.reports;
+create policy reports_update on public.reports for update
+  using (public.is_admin()) with check (public.is_admin());
+drop policy if exists reports_delete on public.reports;
+create policy reports_delete on public.reports for delete
+  using (public.is_admin());
+-- reports_read unchanged (reporter or admin).
+
+create or replace function public.guard_report_change()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then
+    return new;
+  end if;
+  if not public.is_admin() then
+    raise exception 'Only an admin can update a report';
+  end if;
+  if new.reporter_id is distinct from old.reporter_id
+     or new.target is distinct from old.target
+     or new.reason is distinct from old.reason
+     or new.details is distinct from old.details then
+    raise exception 'Report details cannot be edited; only its status';
+  end if;
+  if new.status is distinct from old.status and not (
+       (old.status = 'open' and new.status in ('resolved','dismissed'))
+    or (old.status in ('resolved','dismissed') and new.status = 'open')
+  ) then
+    raise exception 'Invalid report status change';
+  end if;
+  return new;
+end $$;
+drop trigger if exists guard_report_change on public.reports;
+create trigger guard_report_change before update on public.reports
+  for each row execute function public.guard_report_change();
+
+-- ============================================================================
+-- 8. Notifications: sender_id must be the caller (admin announcements
+--    send with sender_id = the admin's own id). Recipient may only flip
+--    is_read; title/body/recipient/sender are immutable.
+-- ============================================================================
+drop policy if exists notifications_insert on public.notifications;
+create policy notifications_insert on public.notifications for insert
+  with check (sender_id = auth.uid());
+drop policy if exists notifications_update on public.notifications;
+create policy notifications_update on public.notifications for update
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
+drop policy if exists notifications_delete on public.notifications;
+create policy notifications_delete on public.notifications for delete
+  using (user_id = auth.uid() or public.is_admin());
+-- notifications_read unchanged (recipient or admin).
+
+create or replace function public.guard_notification_change()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then
+    return new;
+  end if;
+  if new.user_id is distinct from old.user_id
+     or new.sender_id is distinct from old.sender_id
+     or new.title is distinct from old.title
+     or new.body is distinct from old.body
+     or new.created_at is distinct from old.created_at then
+    raise exception 'Only the read flag of a notification can be changed';
+  end if;
+  return new;
+end $$;
+drop trigger if exists guard_notification_change on public.notifications;
+create trigger guard_notification_change before update on public.notifications
+  for each row execute function public.guard_notification_change();
+
+-- ============================================================================
+-- 9. Messages: sender = self + participant (Phase 1/2 policies kept);
+--    body/sender/conversation immutable -- only the recipient may flip
+--    is_read / read_at. A blocked sender cannot message the blocker.
+-- ============================================================================
+create or replace function public.guard_message_insert()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  v_student uuid;
+  v_landlord uuid;
+  v_other uuid;
+begin
+  if auth.uid() is not null and not public.is_admin() then
+    if new.sender_id is distinct from auth.uid() then
+      raise exception 'You can only send messages as yourself';
+    end if;
+    select student_id, landlord_id into v_student, v_landlord
+    from public.conversations where id = new.conversation_id;
+    if found then
+      v_other := case when auth.uid() = v_student then v_landlord
+                      else v_student end;
+      if exists (select 1 from public.user_blocks b
+                 where b.blocker_id = v_other
+                   and b.blocked_id = auth.uid()) then
+        raise exception 'You cannot message this user';
+      end if;
+    end if;
+    new.is_read := false;
+    new.read_at := null;
+  end if;
+  return new;
+end $$;
+-- Trigger is created after user_blocks exists (section 13).
+
+create or replace function public.guard_message_change()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then
+    return new;
+  end if;
+  if new.conversation_id is distinct from old.conversation_id
+     or new.sender_id is distinct from old.sender_id
+     or new.body is distinct from old.body
+     or new.created_at is distinct from old.created_at then
+    raise exception 'Messages cannot be edited; only marked read';
+  end if;
+  if (new.is_read is distinct from old.is_read
+      or new.read_at is distinct from old.read_at)
+     and auth.uid() = old.sender_id and not public.is_admin() then
+    raise exception 'Only the recipient can mark a message read';
+  end if;
+  if new.is_read and new.read_at is null then
+    new.read_at := now();
+  end if;
+  if not new.is_read then
+    new.read_at := null;
+  end if;
+  return new;
+end $$;
+drop trigger if exists guard_message_change on public.messages;
+create trigger guard_message_change before update on public.messages
+  for each row execute function public.guard_message_change();
+
+-- Conversations: the two parties must differ (insert policy already
+-- requires the caller to be one of them).
+create or replace function public.guard_conversation_insert()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is not null and not public.is_admin()
+     and new.student_id is not distinct from new.landlord_id then
+    raise exception 'A conversation needs two different users';
+  end if;
+  return new;
+end $$;
+drop trigger if exists guard_conversation_insert on public.conversations;
+create trigger guard_conversation_insert before insert on public.conversations
+  for each row execute function public.guard_conversation_insert();
+
+-- ============================================================================
+-- 10. Maintenance: student = self, starts pending, owner derived from
+--     the property. Student edits the issue; only owner/admin move the
+--     status. Notes may be appended by student, owner, or admin.
+-- ============================================================================
+drop policy if exists maintenance_insert on public.maintenance_requests;
+create policy maintenance_insert on public.maintenance_requests for insert
+  with check (public.is_admin()
+              or (student_id = auth.uid() and status = 'pending'));
+-- maintenance_read / maintenance_update (student/owner/admin) unchanged;
+-- the guard below separates who may change what.
+
+create or replace function public.guard_maintenance_insert()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  v_owner uuid;
+begin
+  if auth.uid() is not null and not public.is_admin() then
+    if new.student_id is distinct from auth.uid() then
+      raise exception 'You can only raise maintenance requests for yourself';
+    end if;
+    new.status := 'pending';
+    if new.property_id is not null then
+      select owner_id into v_owner
+      from public.properties where id = new.property_id;
+      new.owner_id := v_owner;        -- derived, client value ignored
+    else
+      new.owner_id := null;
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists guard_maintenance_insert on public.maintenance_requests;
+create trigger guard_maintenance_insert before insert on public.maintenance_requests
+  for each row execute function public.guard_maintenance_insert();
+
+create or replace function public.guard_maintenance_change()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null or public.is_admin() then
+    new.updated_at = now(); return new;
+  end if;
+  if new.student_id is distinct from old.student_id
+     or new.property_id is distinct from old.property_id
+     or new.owner_id is distinct from old.owner_id then
+    raise exception 'Maintenance student/property/owner cannot be changed';
+  end if;
+  if auth.uid() = old.owner_id and auth.uid() is distinct from old.student_id then
+    -- Owner: status + notes only.
+    if new.issue is distinct from old.issue
+       or new.category is distinct from old.category
+       or new.priority is distinct from old.priority
+       or new.description is distinct from old.description
+       or new.photo is distinct from old.photo then
+      raise exception 'Owners can only change maintenance status/notes';
+    end if;
+    if new.status is distinct from old.status and not (
+         (old.status = 'pending'     and new.status in ('in_progress','resolved','rejected'))
+      or (old.status = 'in_progress' and new.status in ('pending','resolved','rejected'))
+      or (old.status = 'resolved'    and new.status = 'in_progress')
+      or (old.status = 'rejected'    and new.status = 'pending')
+    ) then
+      raise exception 'Invalid maintenance status change';
+    end if;
+  elsif auth.uid() = old.student_id then
+    if new.status is distinct from old.status then
+      raise exception 'Only the owner or an admin can change maintenance status';
+    end if;
+  else
+    raise exception 'Not allowed to change this maintenance request';
+  end if;
+  new.updated_at = now();
+  return new;
+end $$;
+drop trigger if exists guard_maintenance_change on public.maintenance_requests;
+create trigger guard_maintenance_change before update on public.maintenance_requests
+  for each row execute function public.guard_maintenance_change();
+
+-- ============================================================================
+-- 11. Wanted offers + roommate requests: sender = self, start
+--     pending/sent, counterpart derived from the wanted post / roommate
+--     profile; only the receiver accepts or rejects/declines.
+-- ============================================================================
+drop policy if exists wanted_offers_insert on public.wanted_offers;
+create policy wanted_offers_insert on public.wanted_offers for insert
+  with check (landlord_id = auth.uid() and status = 'pending'
+              and exists (select 1 from public.wanted_posts w
+                          where w.id = wanted_offers.wanted_id
+                            and w.student_id = wanted_offers.student_id));
+drop policy if exists wanted_offers_update on public.wanted_offers;
+create policy wanted_offers_update on public.wanted_offers for update
+  using (student_id = auth.uid() or public.is_admin())
+  with check (student_id = auth.uid() or public.is_admin());
+
+create or replace function public.guard_wanted_offer_insert()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  v_student uuid;
+begin
+  if auth.uid() is not null and not public.is_admin() then
+    if new.landlord_id is distinct from auth.uid() then
+      raise exception 'You can only make offers as yourself';
+    end if;
+    select student_id into v_student
+    from public.wanted_posts where id = new.wanted_id;
+    if not found then
+      raise exception 'Wanted post not found';
+    end if;
+    if v_student is not distinct from auth.uid() then
+      raise exception 'You cannot make an offer on your own wanted post';
+    end if;
+    new.student_id := v_student;      -- derived, client value ignored
+    new.status := 'pending';
+  end if;
+  return new;
+end $$;
+drop trigger if exists guard_wanted_offer_insert on public.wanted_offers;
+create trigger guard_wanted_offer_insert before insert on public.wanted_offers
+  for each row execute function public.guard_wanted_offer_insert();
+
+create or replace function public.guard_wanted_offer_change()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null or public.is_admin() then
+    return new;
+  end if;
+  if auth.uid() is distinct from old.student_id then
+    raise exception 'Only the wanted-post owner can accept or reject an offer';
+  end if;
+  if new.wanted_id is distinct from old.wanted_id
+     or new.landlord_id is distinct from old.landlord_id
+     or new.student_id is distinct from old.student_id
+     or new.listing_title is distinct from old.listing_title
+     or new.rent is distinct from old.rent
+     or new.note is distinct from old.note then
+    raise exception 'Only the offer status can be changed';
+  end if;
+  if new.status is distinct from old.status and not (
+    old.status = 'pending' and new.status in ('approved','rejected')
+  ) then
+    raise exception 'Invalid offer status change';
+  end if;
+  return new;
+end $$;
+drop trigger if exists guard_wanted_offer_change on public.wanted_offers;
+create trigger guard_wanted_offer_change before update on public.wanted_offers
+  for each row execute function public.guard_wanted_offer_change();
+
+drop policy if exists roommate_requests_insert on public.roommate_requests;
+create policy roommate_requests_insert on public.roommate_requests for insert
+  with check (from_user = auth.uid() and status = 'sent'
+              and from_user is distinct from to_user
+              and exists (select 1 from public.roommate_profiles rp
+                          where rp.id = roommate_requests.roommate_profile_id
+                            and rp.student_id = roommate_requests.to_user));
+drop policy if exists roommate_requests_update on public.roommate_requests;
+create policy roommate_requests_update on public.roommate_requests for update
+  using (to_user = auth.uid() or public.is_admin())
+  with check (to_user = auth.uid() or public.is_admin());
+
+create or replace function public.guard_roommate_request_insert()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  v_to uuid;
+begin
+  if auth.uid() is not null and not public.is_admin() then
+    if new.from_user is distinct from auth.uid() then
+      raise exception 'You can only send roommate requests as yourself';
+    end if;
+    select student_id into v_to
+    from public.roommate_profiles where id = new.roommate_profile_id;
+    if not found then
+      raise exception 'Roommate profile not found';
+    end if;
+    if v_to is not distinct from auth.uid() then
+      raise exception 'You cannot send a roommate request to yourself';
+    end if;
+    new.to_user := v_to;              -- derived, client value ignored
+    new.status := 'sent';
+  end if;
+  return new;
+end $$;
+drop trigger if exists guard_roommate_request_insert on public.roommate_requests;
+create trigger guard_roommate_request_insert before insert on public.roommate_requests
+  for each row execute function public.guard_roommate_request_insert();
+
+create or replace function public.guard_roommate_request_change()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null or public.is_admin() then
+    return new;
+  end if;
+  if auth.uid() is distinct from old.to_user then
+    raise exception 'Only the receiver can accept or decline a roommate request';
+  end if;
+  if new.from_user is distinct from old.from_user
+     or new.to_user is distinct from old.to_user
+     or new.roommate_profile_id is distinct from old.roommate_profile_id then
+    raise exception 'Only the request status can be changed';
+  end if;
+  if new.status is distinct from old.status and not (
+    old.status = 'sent' and new.status in ('accepted','declined')
+  ) then
+    raise exception 'Invalid roommate request status change';
+  end if;
+  return new;
+end $$;
+drop trigger if exists guard_roommate_request_change on public.roommate_requests;
+create trigger guard_roommate_request_change before update on public.roommate_requests
+  for each row execute function public.guard_roommate_request_change();
+
+-- ============================================================================
+-- 12. Ratings: only a student with an APPROVED application for that
+--     property may rate it (confirmed rentals keep status 'approved'
+--     with confirmed=true, so they are covered). owner_id is derived.
+--     Community: type 'Announcement' is admin-only to create or set.
+-- ============================================================================
+drop policy if exists ratings_write on public.ratings;
+drop policy if exists ratings_insert on public.ratings;
+create policy ratings_insert on public.ratings for insert
+  with check (public.is_admin()
+              or (from_user = auth.uid() and exists (
+                    select 1 from public.applications a
+                    where a.student_id = auth.uid()
+                      and a.property_id = ratings.property_id
+                      and a.status = 'approved')));
+drop policy if exists ratings_update on public.ratings;
+create policy ratings_update on public.ratings for update
+  using (from_user = auth.uid() or public.is_admin())
+  with check (public.is_admin()
+              or (from_user = auth.uid() and exists (
+                    select 1 from public.applications a
+                    where a.student_id = auth.uid()
+                      and a.property_id = ratings.property_id
+                      and a.status = 'approved')));
+drop policy if exists ratings_delete on public.ratings;
+create policy ratings_delete on public.ratings for delete
+  using (from_user = auth.uid() or public.is_admin());
+-- ratings_read (public) unchanged.
+
+create or replace function public.guard_rating_write()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  v_owner uuid;
+begin
+  if auth.uid() is null or public.is_admin() then
+    if tg_op = 'UPDATE' then new.updated_at = now(); end if;
+    return new;
+  end if;
+  if tg_op = 'INSERT' then
+    if new.from_user is distinct from auth.uid() then
+      raise exception 'You can only rate as yourself';
+    end if;
+    if not exists (select 1 from public.applications a
+                   where a.student_id = auth.uid()
+                     and a.property_id = new.property_id
+                     and a.status = 'approved') then
+      raise exception 'Only students with an approved application can rate this property';
+    end if;
+    select owner_id into v_owner
+    from public.properties where id = new.property_id;
+    new.owner_id := v_owner;          -- derived, client value ignored
+  else
+    if new.from_user is distinct from old.from_user
+       or new.property_id is distinct from old.property_id
+       or new.owner_id is distinct from old.owner_id then
+      raise exception 'Rating author/property/owner cannot be changed';
+    end if;
+    new.updated_at = now();
+  end if;
+  return new;
+end $$;
+drop trigger if exists guard_rating_write on public.ratings;
+create trigger guard_rating_write before insert or update on public.ratings
+  for each row execute function public.guard_rating_write();
+
+drop policy if exists community_write on public.community_posts;
+drop policy if exists community_insert on public.community_posts;
+create policy community_insert on public.community_posts for insert
+  with check (author_id = auth.uid()
+              and (lower(type) <> 'announcement' or public.is_admin()));
+drop policy if exists community_update on public.community_posts;
+create policy community_update on public.community_posts for update
+  using (author_id = auth.uid() or public.is_admin())
+  with check ((author_id = auth.uid() or public.is_admin())
+              and (lower(type) <> 'announcement' or public.is_admin()));
+drop policy if exists community_delete on public.community_posts;
+create policy community_delete on public.community_posts for delete
+  using (author_id = auth.uid() or public.is_admin());
+-- community_read (public) unchanged.
+
+create or replace function public.guard_community_post_write()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is not null and not public.is_admin() then
+    if tg_op = 'INSERT' and new.author_id is distinct from auth.uid() then
+      raise exception 'You can only post as yourself';
+    end if;
+    if tg_op = 'UPDATE' and new.author_id is distinct from old.author_id then
+      raise exception 'Post author cannot be changed';
+    end if;
+    if lower(coalesce(new.type,'')) = 'announcement' then
+      raise exception 'Only an admin can publish announcements';
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists guard_community_post_write on public.community_posts;
+create trigger guard_community_post_write before insert or update
+  on public.community_posts
+  for each row execute function public.guard_community_post_write();
+
+-- ============================================================================
+-- 13. New tables: contact_messages, user_blocks, price_alerts.
+-- ============================================================================
+create table if not exists public.contact_messages (
+  id uuid primary key default gen_random_uuid(),
+  sender_id uuid references public.profiles(id) on delete set null,
+  name text not null check (length(btrim(name)) > 0),
+  email text not null check (email like '%@%'),
+  subject text,
+  message text not null check (length(btrim(message)) > 0),
+  status text not null default 'open' check (status in ('open','resolved')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists contact_messages_status_idx
+  on public.contact_messages(status, created_at desc);
+
+create table if not exists public.user_blocks (
+  id uuid primary key default gen_random_uuid(),
+  blocker_id uuid not null references public.profiles(id) on delete cascade,
+  blocked_id uuid not null references public.profiles(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  check (blocker_id <> blocked_id),
+  unique (blocker_id, blocked_id)
+);
+create index if not exists user_blocks_blocker_idx on public.user_blocks(blocker_id);
+
+create table if not exists public.price_alerts (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  listing_id uuid not null references public.properties(id) on delete cascade,
+  target_rent integer not null check (target_rent > 0),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (user_id, listing_id)
+);
+create index if not exists price_alerts_user_idx on public.price_alerts(user_id);
+create index if not exists price_alerts_listing_idx on public.price_alerts(listing_id);
+
+alter table public.contact_messages enable row level security;
+alter table public.user_blocks enable row level security;
+alter table public.price_alerts enable row level security;
+
+-- Contact form: anyone may send (sender_id null for guests, or own id
+-- when logged in); only admin reads / resolves / deletes.
+drop policy if exists contact_messages_insert on public.contact_messages;
+create policy contact_messages_insert on public.contact_messages for insert
+  with check (status = 'open'
+              and (sender_id is null or sender_id = auth.uid()));
+drop policy if exists contact_messages_read on public.contact_messages;
+create policy contact_messages_read on public.contact_messages for select
+  using (public.is_admin());
+drop policy if exists contact_messages_update on public.contact_messages;
+create policy contact_messages_update on public.contact_messages for update
+  using (public.is_admin()) with check (public.is_admin());
+drop policy if exists contact_messages_delete on public.contact_messages;
+create policy contact_messages_delete on public.contact_messages for delete
+  using (public.is_admin());
+
+create or replace function public.guard_contact_message_change()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is not null then
+    if not public.is_admin() then
+      raise exception 'Only an admin can update contact messages';
+    end if;
+    if new.sender_id is distinct from old.sender_id
+       or new.name is distinct from old.name
+       or new.email is distinct from old.email
+       or new.subject is distinct from old.subject
+       or new.message is distinct from old.message
+       or new.created_at is distinct from old.created_at then
+      raise exception 'Only the contact message status can be changed';
+    end if;
+  end if;
+  new.updated_at = now();
+  return new;
+end $$;
+drop trigger if exists guard_contact_message_change on public.contact_messages;
+create trigger guard_contact_message_change before update on public.contact_messages
+  for each row execute function public.guard_contact_message_change();
+
+-- Blocks + price alerts: strictly own rows.
+drop policy if exists user_blocks_all_own on public.user_blocks;
+create policy user_blocks_all_own on public.user_blocks for all
+  using (blocker_id = auth.uid())
+  with check (blocker_id = auth.uid() and blocker_id <> blocked_id);
+
+drop policy if exists price_alerts_all_own on public.price_alerts;
+create policy price_alerts_all_own on public.price_alerts for all
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
+create or replace function public.guard_price_alert_change()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is not null
+     and (new.user_id is distinct from old.user_id
+          or new.listing_id is distinct from old.listing_id) then
+    raise exception 'Price alert user/listing cannot be changed';
+  end if;
+  new.updated_at = now();
+  return new;
+end $$;
+drop trigger if exists guard_price_alert_change on public.price_alerts;
+create trigger guard_price_alert_change before update on public.price_alerts
+  for each row execute function public.guard_price_alert_change();
+
+-- Now that user_blocks exists, wire the message-insert block check.
+drop trigger if exists guard_message_insert on public.messages;
+create trigger guard_message_insert before insert on public.messages
+  for each row execute function public.guard_message_insert();
+
+-- ============================================================================
+-- 14. Storage: verification-docs readable by uploader + ADMIN only
+--     (landlords removed). Property photos: update must stay in the
+--     uploader's own folder.
+-- ============================================================================
+drop policy if exists verification_docs_read on storage.objects;
+create policy verification_docs_read on storage.objects for select
+  using (bucket_id = 'verification-docs' and (
+    (storage.foldername(name))[1] = auth.uid()::text
+    or public.is_admin()));
+
+drop policy if exists property_photos_update on storage.objects;
+create policy property_photos_update on storage.objects for update
+  using (bucket_id = 'property-photos'
+         and (storage.foldername(name))[1] = auth.uid()::text)
+  with check (bucket_id = 'property-photos'
+              and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- ============================================================================
+-- 15. Grants for Phase 3 objects (RLS above still restricts rows).
+-- ============================================================================
+revoke all on public.contact_messages, public.user_blocks, public.price_alerts
+  from public, anon;
+grant insert on public.contact_messages to anon, authenticated;
+grant select, update, delete on public.contact_messages to authenticated;
+grant select, insert, update, delete on public.user_blocks, public.price_alerts
+  to authenticated;
+grant all on public.contact_messages, public.user_blocks, public.price_alerts
+  to service_role;
+-- Re-assert profile privacy after any earlier grant in this file.
+revoke select on public.profiles from public, anon;
+grant select on public.public_profiles to anon, authenticated;
