@@ -1918,8 +1918,10 @@ var VIEWS={home:homeView,explore:exploreView,detail:detailView,map:mapView,about
  "landlord-tenants":landlordTenants,"landlord-area":landlordArea,admin:adminDash,"admin-verify":adminVerify,
  "admin-moderate":adminModerate,"admin-feedback":adminFeedback,"admin-reports":adminReports};
 var VIEW_TITLES={home:"UIU Rent — Find Your Home Near UIU",explore:"Explore Rentals — UIU Rent",detail:"Rental details — UIU Rent",map:"Map — UIU Rent",community:"Community — UIU Rent",roommates:"Roommates — UIU Rent",wanted:"Wanted — UIU Rent",messages:"Inbox — UIU Rent",notifications:"Notifications — UIU Rent",profile:"Profile — UIU Rent",login:"Login — UIU Rent",register:"Register — UIU Rent",forgot:"Forgot Password — UIU Rent",reset:"Set New Password — UIU Rent",contact:"Contact — UIU Rent",about:"About — UIU Rent",privacy:"Privacy — UIU Rent",terms:"Terms — UIU Rent"};
+var noSnapNextRender=false;
 function render(){
  var snap={},activeId="",selStart=null;
+ if(noSnapNextRender){noSnapNextRender=false}else
  try{var ae=document.activeElement;
   document.querySelectorAll("#app input[id],#app textarea[id],#app select[id]").forEach(function(el){
    if(el.type!=="password"&&el.type!=="file")snap[el.id]=el.value});
@@ -2073,8 +2075,8 @@ document.addEventListener("click",function(e){
  else if(a==="open-filters")openFilterDrawer();
  else if(a==="close-filters"){if(t.classList.contains("filter-overlay")&&e.target!==t)return;closeFilterDrawer()}
  else if(a==="preview-property")propertyPreviewModal();
- else if(a==="clear-room-filters"){state.roomFilter={area:"",budget:"",type:""};render()}
- else if(a==="clear-map-filters"){state.mapQ="";state.mapMin="";state.mapMax="";state.mapBand=5;state.mapSel=0;render()}
+ else if(a==="clear-room-filters"){noSnapNextRender=true;state.roomFilter={area:"",budget:"",type:""};render()}
+ else if(a==="clear-map-filters"){noSnapNextRender=true;state.mapQ="";state.mapMin="";state.mapMax="";state.mapBand=5;state.mapSel=0;render()}
  else if(a==="go-login"){closeModal();state.loginChoice="student";go("login")}
  else if(a==="demo-student"){var dacc=demoStudentAccount();startSession("student","demo-student",dacc);enterAs("student","student")}
  else if(a==="sign-out"){closeModal();logout()}
@@ -2082,7 +2084,7 @@ document.addEventListener("click",function(e){
   if(state.role==="admin"){closeModal();go("admin-feedback");return}
   if(!requireRoles(["student","landlord"],"give feedback","a Student or Property Owner"))return;
   state.stars.feedback=0;feedbackModal()}
- else if(a==="clear-filters"){state.filters={q:"",area:"",cat:"",minRent:"",maxRent:"",maxDist:"",fac:"",avail:"",availability:""};state.sort="newest";render();
+ else if(a==="clear-filters"){noSnapNextRender=true;state.filters={q:"",area:"",cat:"",minRent:"",maxRent:"",maxDist:"",fac:"",avail:"",availability:""};state.sort="newest";render();
   if(document.getElementById("filter-form")){["fq","fmin","fmax","fcat","favailability","farea","fdist","ffac"].forEach(function(id){var el=document.getElementById(id);if(el)el.value=""});
    var so=document.getElementById("fsort");if(so)so.value="newest";updateDraftCount()}}
  else if(a==="open-compare")compareModal();
