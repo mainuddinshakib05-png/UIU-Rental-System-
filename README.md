@@ -65,7 +65,8 @@ New registrations always start with a clean, empty account and
    It creates tables (profiles, properties, rental_posts, applications,
    saved, conversations, messages, notifications, wanted_posts,
    roommate_profiles, community posts/comments/likes, reports, payments,
-   maintenance_requests), Row Level Security policies, storage buckets
+   maintenance_requests, ratings, feedback, roommate_requests,
+   wanted_offers), Row Level Security policies, storage buckets
    (`property-photos` public, `verification-docs` private), and seeds the
    11 published listings with map coordinates.
 3. **Authentication → URL Configuration:** set the Site URL to the GitHub
@@ -83,12 +84,21 @@ New registrations always start with a clean, empty account and
 
 With the backend configured: real sign-up/login/password-reset email,
 profiles, published properties from the database, landlord property
-insert/update, applications + owner approval, saved rentals, student rental
-posts + review, messages/notifications, and photo uploads to storage.
-Demo buttons are hidden. Community, roommates, wanted, reports, payments,
-maintenance and ratings still run locally until wired to their tables.
-Real bKash/Nagad rent collection needs a merchant account and is not
-included; payments remain simulated/pending records.
+insert/update/delete + admin approval, applications + owner approval, saved
+rentals, student rental posts + review, conversations/messages with
+mark-read, notifications, community posts/comments/likes, roommate profiles
++ requests, wanted posts + owner offers, reports + admin moderation,
+maintenance requests + owner replies/status, property/owner ratings,
+feedback, admin user verification, and photo uploads to storage. Demo
+buttons are hidden, and community/roommates/wanted start empty with honest
+"No posts yet" states until real users post.
+
+Payments are the one simulated piece: starting a bKash/Nagad/bank/cash rent
+payment records a **pending** payment row (visible to the student, owner and
+admin, clearly labelled simulated). Real bKash/Nagad rent collection needs
+a merchant account/business integration and is not included — no real money
+moves. Small local-only extras remain: property categories, price alerts,
+blocking, and the contact form.
 
 ## Deploy on GitHub Pages
 
