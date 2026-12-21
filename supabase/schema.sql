@@ -464,7 +464,7 @@ create trigger guard_profile_change before update on public.profiles
 create or replace function public.guard_property_change()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
-  if not public.is_admin() then
+  if auth.uid() is not null and not public.is_admin() then
     if new.status = 'published' and old.status is distinct from 'published' then
       raise exception 'Only an admin can publish a property';
     end if;
