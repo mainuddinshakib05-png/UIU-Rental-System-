@@ -588,3 +588,116 @@ grant select on public.properties, public.profiles, public.community_posts,
   to anon;
 grant select, insert, update, delete on public.profiles, public.properties, public.rental_posts, public.applications, public.saved, public.conversations, public.messages, public.notifications, public.wanted_posts, public.roommate_profiles, public.community_posts, public.community_comments, public.community_likes, public.reports, public.payments, public.maintenance_requests to authenticated;
 grant all on public.profiles, public.properties, public.rental_posts, public.applications, public.saved, public.conversations, public.messages, public.notifications, public.wanted_posts, public.roommate_profiles, public.community_posts, public.community_comments, public.community_likes, public.reports, public.payments, public.maintenance_requests to service_role;
+
+-- ============================================================================
+-- Phase 2 additions (2026-12-21): ratings, feedback, roommate requests,
+-- wanted offers, maintenance notes, report details, payment application link.
+-- Idempotent: safe to run on the live project or a fresh one.
+-- ============================================================================
+alter table public.community_posts add column if not exists area text;
+alter table public.reports add column if not exists details text;
+alter table public.maintenance_requests add column if not exists notes jsonb not null default '[]'::jsonb;
+alter table public.payments add column if not exists application_id uuid references public.applications(id) on delete set null;
+
+create table if not exists public.ratings (
+  id uuid primary key default gen_random_uuid(),
+  from_user uuid not null references public.profiles(id) on delete cascade,
+  property_id uuid not null references public.properties(id) on delete cascade,
+  owner_id uuid references public.profiles(id) on delete set null,
+  property_stars integer not null check (property_stars between 1 and 5),
+  owner_stars integer not null check (owner_stars between 1 and 5),
+  comment text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (from_user, property_id)
+);
+create table if not exists public.feedback (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  category text not null default 'General',
+  stars integer not null check (stars between 1 and 5),
+  body text not null,
+  created_at timestamptz not null default now()
+);
+create table if not exists public.roommate_requests (
+  id uuid primary key default gen_random_uuid(),
+  from_user uuid not null references public.profiles(id) on delete cascade,
+  roommate_profile_id uuid not null references public.roommate_profiles(id) on delete cascade,
+  to_user uuid not null references public.profiles(id) on delete cascade,
+  status text not null default 'sent' check (status in ('sent','accepted','declined')),
+  created_at timestamptz not null default now(),
+  unique (from_user, roommate_profile_id)
+);
+create table if not exists public.wanted_offers (
+  id uuid primary key default gen_random_uuid(),
+  wanted_id uuid not null references public.wanted_posts(id) on delete cascade,
+  landlord_id uuid not null references public.profiles(id) on delete cascade,
+  student_id uuid not null references public.profiles(id) on delete cascade,
+  listing_title text,
+  rent integer not null default 0 check (rent >= 0),
+  note text,
+  status text not null default 'pending' check (status in ('pending','approved','rejected')),
+  created_at timestamptz not null default now()
+);
+alter table public.ratings enable row level security;
+alter table public.feedback enable row level security;
+alter table public.roommate_requests enable row level security;
+alter table public.wanted_offers enable row level security;
+
+drop policy if exists ratings_read on public.ratings;
+create policy ratings_read on public.ratings for select using (true);
+drop policy if exists ratings_write on public.ratings;
+create policy ratings_write on public.ratings for all
+  using (from_user = auth.uid() or public.is_admin())
+  with check (from_user = auth.uid() or public.is_admin());
+
+drop policy if exists feedback_read on public.feedback;
+create policy feedback_read on public.feedback for select
+  using (user_id = auth.uid() or public.is_admin());
+drop policy if exists feedback_insert on public.feedback;
+create policy feedback_insert on public.feedback for insert
+  with check (user_id = auth.uid());
+drop policy if exists feedback_delete on public.feedback;
+create policy feedback_delete on public.feedback for delete
+  using (user_id = auth.uid() or public.is_admin());
+
+drop policy if exists roommate_requests_read on public.roommate_requests;
+create policy roommate_requests_read on public.roommate_requests for select
+  using (from_user = auth.uid() or to_user = auth.uid() or public.is_admin());
+drop policy if exists roommate_requests_insert on public.roommate_requests;
+create policy roommate_requests_insert on public.roommate_requests for insert
+  with check (from_user = auth.uid());
+drop policy if exists roommate_requests_update on public.roommate_requests;
+create policy roommate_requests_update on public.roommate_requests for update
+  using (from_user = auth.uid() or to_user = auth.uid() or public.is_admin())
+  with check (from_user = auth.uid() or to_user = auth.uid() or public.is_admin());
+
+drop policy if exists wanted_offers_read on public.wanted_offers;
+create policy wanted_offers_read on public.wanted_offers for select
+  using (landlord_id = auth.uid() or student_id = auth.uid() or public.is_admin());
+drop policy if exists wanted_offers_insert on public.wanted_offers;
+create policy wanted_offers_insert on public.wanted_offers for insert
+  with check (landlord_id = auth.uid());
+drop policy if exists wanted_offers_update on public.wanted_offers;
+create policy wanted_offers_update on public.wanted_offers for update
+  using (landlord_id = auth.uid() or student_id = auth.uid() or public.is_admin())
+  with check (landlord_id = auth.uid() or student_id = auth.uid() or public.is_admin());
+
+-- messages: add WITH CHECK so mark-read updates stay participant-only.
+drop policy if exists messages_update on public.messages;
+create policy messages_update on public.messages for update using (
+  exists (select 1 from public.conversations c
+          where c.id = conversation_id
+            and (c.student_id = auth.uid() or c.landlord_id = auth.uid()))
+  or public.is_admin())
+with check (
+  exists (select 1 from public.conversations c
+          where c.id = conversation_id
+            and (c.student_id = auth.uid() or c.landlord_id = auth.uid()))
+  or public.is_admin());
+
+grant select on public.ratings, public.community_likes to anon;
+grant select, insert, update, delete on public.ratings, public.feedback,
+  public.roommate_requests, public.wanted_offers to authenticated;
+grant all on public.ratings, public.feedback, public.roommate_requests,
+  public.wanted_offers to service_role;
