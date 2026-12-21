@@ -738,3 +738,15 @@ input[type=email]{font-size:14px;overflow-x:auto}
 body.has-compare{padding-bottom:96px}
 .leaflet-div-icon{background:none;border:none}
 @media(max-width:640px){body.has-compare{padding-bottom:120px}.toast{bottom:calc(84px + env(safe-area-inset-bottom,0px))}body.has-compare .toast{bottom:calc(150px + env(safe-area-inset-bottom,0px))}}
+
+/* phase6: toast bottom-right, sidebar wrap, skeleton */
+.toast{left:auto;right:20px;transform:translateY(16px);max-width:min(92vw,420px);text-align:left}
+.toast.show{transform:translateY(0)}
+@media(max-width:1060px){
+ .ws{max-width:100%;overflow-x:clip}
+ .sidebar{max-width:100%;overflow-x:clip}
+ .sidebar nav{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));width:100%}
+ .side-item{width:100%;min-width:0;white-space:normal;text-align:left}
+ .side-user{margin:0;min-width:0}
+}
+@media(max-width:640px){.toast{left:12px;right:12px;max-width:none;text-align:center}}
