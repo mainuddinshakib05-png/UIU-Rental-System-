@@ -1,22 +1,99 @@
-# UIU Rent — Frontend Project
+# UIU Rent — University Rental & Accommodation Platform
 
-This is the frontend-only UIU Rent website.
+Student housing near United International University (Madani Avenue, Badda, Dhaka):
+search, compare, save, apply, message owners, post a rental for verification,
+find roommates, and see every rental on a **real street map**.
+
+Live site: https://mainuddinshakib05-png.github.io/UIU-Rental-System-/
+
+## Features
+
+- **Guest:** Home, Explore Rentals (live search, filters, sort, compare),
+  property details with gallery, real Leaflet/OpenStreetMap map with rent pins
+  around the UIU campus (23.798038, 90.449842), About, Contact/FAQ,
+  Community, Roommates, Wanted, Privacy, Terms.
+- **Student:** register/login, clean empty dashboard, saved rentals + alerts,
+  applications (Pending/Approved/Rejected), Post Your Rental with property
+  pictures + a separate verification picture, My Rental Posts with
+  Pending/Accepted/Rejected and rejection reason, inbox, notifications,
+  profile, maintenance, simulated rent payment + receipt PDF.
+- **Property Owner (Landlord):** register/login, clean empty dashboard until
+  verified, add/edit/delete properties (with optional latitude/longitude map
+  pin), review applications to own properties only, tenants & rent tracking,
+  rental verification requests, area insights.
+- **Admin:** approvals, reports/moderation, feedback, occupancy & revenue
+  reports. In demo mode this is labelled **Admin (demo)**; with the backend
+  connected, admin is a real account role in the database.
+- Hash routing (`#/explore`, `#/property/12`, …): Back/Forward work and
+  listing links can be shared.
 
 ## Files
-- `index.html` — page entry point and app containers.
-- `style.css` — all website styling and responsive layout.
-- `app.js` — frontend data, page rendering, navigation, and interactions.
-- `assets/` — all 35 pictures used by the website: hero/login, one main picture for each of the 12 listings (`listing-01-...` to `listing-12-...`), gallery pictures (kitchen, bathroom, living room, dining, bedroom), building pictures, and the About page picture.
+
+- `index.html` — entry point, SEO/social meta, Leaflet + Supabase CDN scripts.
+- `style.css` — all styling and responsive layout.
+- `app.js` — data, rendering, navigation, map, and the Supabase data layer.
+- `assets/` — all 35 pictures used by the website.
+- `supabase/schema.sql` — complete backend database setup (see below).
 
 ## Run locally
-Open `index.html` in a modern browser. For best results, use VS Code Live Server.
+
+Open `index.html` in a modern browser, or use VS Code Live Server.
+Login password checks need a secure context (HTTPS or localhost).
+The real map needs internet access for OpenStreetMap tiles; without it the
+site shows a fallback message and listing cards still work.
+
+## Demo mode (default, teacher-safe)
+
+With `SUPABASE_URL` / `SUPABASE_ANON_KEY` empty at the top of `app.js`, the
+site runs fully in the browser: **data lives in your browser**
+(localStorage), accounts exist only on that device, and chat, verification,
+email and payment are simulated. Demo accounts:
+
+- **Demo student:** “Use demo student account” button on the Student login tab
+  (seeded applications, saved rentals, rent paid).
+- **Demo owner:** the configured owner email with its separate demo password
+  (only a SHA-256 hash is in the code — never a real Gmail password).
+- **Admin (demo):** one-click demo dashboard, clearly labelled as demo.
+
+New registrations always start with a clean, empty account and
+“Verification pending”. Footer **Reset data** restores the original listings.
+
+## Real backend (Supabase)
+
+1. Create a free project at https://supabase.com
+2. Open **SQL Editor**, paste all of `supabase/schema.sql`, and run it.
+   It creates tables (profiles, properties, rental_posts, applications,
+   saved, conversations, messages, notifications, wanted_posts,
+   roommate_profiles, community posts/comments/likes, reports, payments,
+   maintenance_requests), Row Level Security policies, storage buckets
+   (`property-photos` public, `verification-docs` private), and seeds the
+   11 published listings with map coordinates.
+3. **Authentication → URL Configuration:** set the Site URL to the GitHub
+   Pages URL and add it as a Redirect URL (password-reset emails).
+4. Copy the **Project URL** and **anon/publishable key** into
+   `SUPABASE_URL` and `SUPABASE_ANON_KEY` at the top of `app.js`.
+   The anon key is public-safe only because RLS is enabled.
+   **Never** put the `service-role`/secret key in frontend code.
+5. Register your account in the app, then make yourself admin in SQL Editor:
+
+   ```sql
+   update public.profiles set role='admin', verification_status='verified'
+   where id = (select id from auth.users where email='YOUR_EMAIL');
+   ```
+
+With the backend configured: real sign-up/login/password-reset email,
+profiles, published properties from the database, landlord property
+insert/update, applications + owner approval, saved rentals, student rental
+posts + review, messages/notifications, and photo uploads to storage.
+Demo buttons are hidden. Community, roommates, wanted, reports, payments,
+maintenance and ratings still run locally until wired to their tables.
+Real bKash/Nagad rent collection needs a merchant account and is not
+included; payments remain simulated/pending records.
 
 ## Deploy on GitHub Pages
-1. Upload `index.html`, `style.css`, `app.js`, and the complete `assets` folder to the repository root.
-2. In **Settings → Pages**, choose **Deploy from a branch**, branch `main`, folder `/ (root)`.
-3. Save and wait for GitHub Pages to publish.
 
-Keep the file and folder names unchanged because the HTML and JavaScript refer to them.
-
-## Notes
-This is a frontend demonstration. Data and interactions are handled in the browser; a production backend/database is not included.
+Upload `index.html`, `style.css`, `app.js`, `README.md`, the complete
+`assets/` folder and `supabase/` to the repository root, then
+**Settings → Pages → Deploy from a branch → `main` / (root)**.
+Keep file names unchanged. Bump the `?v=` cache version in `index.html`
+whenever `app.js`/`style.css` change.
