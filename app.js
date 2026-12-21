@@ -1045,11 +1045,11 @@ function registerView(){
  '<div class="auth-tabs" role="tablist" aria-label="Registration type">'+
  '<button class="auth-tab'+(r==="student"?" on":"")+'" data-reg-role="student" aria-pressed="'+(r==="student")+'">'+icon("grad",18)+' Student</button>'+
  '<button class="auth-tab'+(r==="landlord"?" on":"")+'" data-reg-role="landlord" aria-pressed="'+(r==="landlord")+'">'+icon("home",18)+' Landlord</button></div>'+
- '<form data-form="register" novalidate><div class="field"><label class="flabel" for="rname">Full name</label><input id="rname" type="text" placeholder="Your full name" autocomplete="name" value="\'+esc((state.regDraft||{}).rname||"")+\'" required></div>'+
- '<div class="grid2"><div class="field"><label class="flabel" for="remail">Email</label><input id="remail" type="email" placeholder="you@example.com" autocomplete="email" value="\'+esc((state.regDraft||{}).remail||"")+\'" required></div>'+
- '<div class="field"><label class="flabel" for="rphone">Phone</label><input id="rphone" type="tel" placeholder="e.g. +880 1712-345678" autocomplete="tel" value="\'+esc((state.regDraft||{}).rphone||"")+\'" required></div></div>'+
- (r==="student"?'<div class="field"><label class="flabel" for="rsid">UIU student ID</label><input id="rsid" type="text" placeholder="e.g. 011 242 0545" value="\'+esc((state.regDraft||{}).rsid||"")+\'" required></div>'
-  :'<div class="field"><label class="flabel" for="rown">Property area / ownership information</label><input id="rown" type="text" placeholder="e.g. Bashundhara R/A — ownership documents available" value="\'+esc((state.regDraft||{}).rown||"")+\'" required></div>')+
+ '<form data-form="register" novalidate><div class="field"><label class="flabel" for="rname">Full name</label><input id="rname" type="text" placeholder="Your full name" autocomplete="name" value="'+esc((state.regDraft||{}).rname||"")+'" required></div>'+
+ '<div class="grid2"><div class="field"><label class="flabel" for="remail">Email</label><input id="remail" type="email" placeholder="you@example.com" autocomplete="email" value="'+esc((state.regDraft||{}).remail||"")+'" required></div>'+
+ '<div class="field"><label class="flabel" for="rphone">Phone</label><input id="rphone" type="tel" placeholder="e.g. +880 1712-345678" autocomplete="tel" value="'+esc((state.regDraft||{}).rphone||"")+'" required></div></div>'+
+ (r==="student"?'<div class="field"><label class="flabel" for="rsid">UIU student ID</label><input id="rsid" type="text" placeholder="e.g. 011 242 0545" value="'+esc((state.regDraft||{}).rsid||"")+'" required></div>'
+  :'<div class="field"><label class="flabel" for="rown">Property area / ownership information</label><input id="rown" type="text" placeholder="e.g. Bashundhara R/A — ownership documents available" value="'+esc((state.regDraft||{}).rown||"")+'" required></div>')+
  passwordField("rpass","Password","Create a password","new-password")+
  '<p class="muted tiny" style="margin:-8px 0 16px">Minimum 6 characters.</p>'+
  passwordField("rpass2","Confirm password","Repeat your password","new-password")+
