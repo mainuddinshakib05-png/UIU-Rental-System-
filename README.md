@@ -153,3 +153,30 @@ Upload `index.html`, `style.css`, `app.js`, `README.md`, the complete
 **Settings → Pages → Deploy from a branch → `main` / (root)**.
 Keep file names unchanged. Bump the `?v=` cache version in `index.html`
 whenever `app.js`/`style.css` change.
+
+
+## Phase 5 — privacy & reliability (2026-12-21)
+
+- Backend-configured mode never falls back to silent demo data. If the
+  Supabase library or session fails, the site shows a clear
+  backend-unavailable / session-expired notice with Retry/Login and blocks
+  local fake success. Demo mode runs only when backend config is empty.
+- Property contact is private: it is not readable by anonymous visitors.
+  It is revealed only to the landlord/admin, an approved applicant, or a
+  verified student when the landlord allows phone sharing; email sharing
+  follows the landlord's own setting.
+- Student rental-post verification pictures are private (admin/uploader
+  only, short-lived signed link). Maintenance photos use a private bucket
+  with signed links. Upload buckets accept JPG/PNG/WebP up to 5 MB.
+- Roommate posts need a picture, stay Pending until the site owner
+  approves them, and the approved picture does not change when the
+  student later changes their profile picture.
+- Editing a live listing as a landlord sends it back to Pending for
+  re-approval. Verified users who change name/student ID/ownership info
+  go back to verification pending.
+- Categories are stored in the backend and managed by the admin.
+- Payments are still simulated/pending — real bKash/Nagad needs a
+  merchant account. No real money moves through this site yet.
+- Every fresh visit starts on Home, even from a deep link. The Owner
+  login tab is for the site owner (admin) only; landlords use the
+  Landlord tab.
