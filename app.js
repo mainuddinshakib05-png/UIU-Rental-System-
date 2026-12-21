@@ -93,11 +93,11 @@ var state={
  ],
  postFilter:"All",commentOpen:0,
  roommates:[
-  {id:1,name:"Nafis Hasan",initials:"NH",verified:true,budget:"৳ 5,000–6,500",area:"Bashundhara R/A",type:"Shared",moveIn:"1 January 2027",need:1,study:"Late-night study",clean:"Tidy",smoke:"Non-smoker",about:"3rd-year CSE. Quiet on weekdays, football on Fridays."},
-  {id:2,name:"Maliha Hasan",initials:"MH",verified:false,budget:"৳ 4,000–6,000",area:"Vatara",type:"Shared / Mess",moveIn:"1 January 2027",need:2,study:"Early riser",clean:"Very tidy",smoke:"Non-smoker",about:"First-year BBA, new to Dhaka. Looking for friendly flatmates."},
-  {id:3,name:"Ariful Islam",initials:"AI",verified:true,budget:"৳ 7,000–9,500",area:"Bashundhara R/A",type:"Apartment share",moveIn:"1 February 2027",need:2,study:"Library mostly",clean:"Relaxed",smoke:"Non-smoker",about:"Final-year EEE. Want to split the Sky Apartment three ways."}
+  {id:1,name:"Nafis Hasan",initials:"NH",verified:true,budget:"৳ 5,000–6,500",area:"Bashundhara R/A",type:"Shared",moveIn:"1 January 2027",need:1,study:"Late-night study",clean:"Tidy",smoke:"Non-smoker",status:"Approved",photo:"",avatar:"",about:"3rd-year CSE. Quiet on weekdays, football on Fridays."},
+  {id:2,name:"Maliha Hasan",initials:"MH",verified:false,budget:"৳ 4,000–6,000",area:"Vatara",type:"Shared / Mess",moveIn:"1 January 2027",need:2,study:"Early riser",clean:"Very tidy",smoke:"Non-smoker",status:"Approved",photo:"",avatar:"",about:"First-year BBA, new to Dhaka. Looking for friendly flatmates."},
+  {id:3,name:"Ariful Islam",initials:"AI",verified:true,budget:"৳ 7,000–9,500",area:"Bashundhara R/A",type:"Apartment share",moveIn:"1 February 2027",need:2,study:"Library mostly",clean:"Relaxed",smoke:"Non-smoker",status:"Approved",photo:"",avatar:"",about:"Final-year EEE. Want to split the Sky Apartment three ways."}
  ],
- roomReq:{},incomingRoom:[],
+ roomReq:{},incomingRoom:[],roommateImg:"",
  wanted:[
   {id:1,author:"Maliha Hasan",initials:"MH",verified:false,title:"Shared room near UIU",budget:"৳ 4,000–6,000",area:"Vatara / Notun Bazar",type:"Shared",moveIn:"January 2027",need:1,prefs:"Furnished, Wi-Fi, female flatmates preferred",status:"Open",mine:false},
   {id:2,author:"Imran Chowdhury",initials:"IC",verified:true,title:"Single room for spring semester",budget:"৳ 8,000–10,000",area:"Bashundhara R/A",type:"Single room / Sublet",moveIn:"January 2027",need:0,prefs:"Attached bath, study desk, quiet building",status:"Open",mine:false},
@@ -140,7 +140,7 @@ function saveState(){
    toSave=JSON.parse(JSON.stringify(toSave));
    toSave.listings=[];
    toSave.state.role="guest";toSave.state.currentEmail="";toSave.state.loginEmail="";
-   ["applications","convs","notifs","payments","maint","reports","feedback","offers","saved","alerts","recent","compare"].forEach(function(k){toSave.state[k]=[]});
+   ["applications","convs","notifs","payments","maint","reports","feedback","offers","saved","alerts","recent","compare","roommates","posts","wanted"].forEach(function(k){toSave.state[k]=[]});
    toSave.state.accounts={};toSave.state.profile=blankProfile();
   }
   localStorage.setItem(STORAGE_KEY,JSON.stringify(toSave));
@@ -152,7 +152,7 @@ function saveState(){
    (slim.state.rentalPosts||[]).forEach(function(r){
     r.photos=(r.photos||[]).map(function(g){return g.indexOf("data:")===0?IMGS.single:g});
     if(r.verifyImg&&r.verifyImg.indexOf("data:")===0)r.verifyImg=IMGS.single});
-   slim.state.propImg="";if(slim.state.profile)slim.state.profile.avatar="";
+   slim.state.propImg="";slim.state.roommateImg="";if(slim.state.profile)slim.state.profile.avatar="";(slim.state.roommates||[]).forEach(function(r){if(r.photo&&r.photo.indexOf("data:")===0)r.photo="";if(r.avatar&&r.avatar.indexOf("data:")===0)r.avatar=""});
    localStorage.setItem(STORAGE_KEY,JSON.stringify(slim));
    if(!window.__quotaWarned){window.__quotaWarned=true;setTimeout(function(){var t=document.getElementById("toast");if(t){t.textContent="Storage is full in this browser, so some uploaded photos could not be saved. Remove photos or use smaller pictures.";t.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(function(){t.classList.remove("show")},5000)}},50)}
   }catch(err2){/* storage unavailable: keep running in memory */}
@@ -169,7 +169,7 @@ function loadState(){
   /* transient UI state never survives a refresh */
   state.menuOpen=false;state.loadingView="";state.authMsg="";state.authMsgKind="";
   state.contactMsg="";state.editListing=0;state.propImg="";state.maintImg="";
-  state.commentOpen=0;state.stars={property:0,owner:0,feedback:0};
+  state.commentOpen=0;state.roommateImg="";state.stars={property:0,owner:0,feedback:0};
   if(!Array.isArray(state.rentalPosts))state.rentalPosts=[];
   if(!state.profile)state.profile={phone:"",area:"Bashundhara R/A",bio:"",showPhone:false,showEmail:true};
   if(!state.accounts||typeof state.accounts!=="object")state.accounts={};
@@ -241,6 +241,63 @@ function me(){return PEOPLE[state.role]||PEOPLE.guest}
 function isUser(){return state.role==="student"}
 function isOwner(){return state.role==="landlord"}
 function loggedIn(){return state.role==="student"||state.role==="landlord"||state.role==="admin"}
+function avatarHtml(name,url,cls){return '<span class="avatar '+(cls||"")+'">'+(url?'<img src="'+esc(url)+'" alt="">':esc(initials(name||"?")))+'</span>'}
+function roommateStatus(r){var st=String((r&&r.status)||"Approved").toLowerCase();return st==="pending"?"Pending":st==="rejected"?"Rejected":"Approved"}
+function pendingRoommates(){return state.roommates.filter(function(r){return roommateStatus(r)==="Pending"})}
+function roommatePhoto(r){return (r&&(r.photo||r.avatar))||(r&&r.mine?state.profile.avatar:"")||""}
+function roommateMoveIso(r){if(!r)return "";var raw=r.moveInRaw||r.moveIn||"";if(/^\d{4}-\d{2}-\d{2}/.test(raw))return raw.slice(0,10);var d=new Date(raw);return isNaN(d)?"":d.toISOString().slice(0,10)}
+function validateRoommateForm(v){
+ var errs=[];
+ if(!v.photo)errs.push(["rm-photo","Add a picture of yourself — a roommate post needs a photo."]);
+ if(!v.budget||!/\d/.test(v.budget))errs.push(["rm-budget","Enter your budget, e.g. ৳ 5,000–6,500."]);
+ if(!v.area)errs.push(["rm-area","Choose your preferred area."]);
+ if(!v.type)errs.push(["rm-type","Choose a room type."]);
+ if(!v.moveIn)errs.push(["rm-move","Choose your move-in date."]);
+ if(!(v.need>=1&&v.need<=5))errs.push(["rm-need","Roommates needed must be between 1 and 5."]);
+ if(!v.study)errs.push(["rm-study","Add your study routine, e.g. Late-night study."]);
+ if(!v.clean)errs.push(["rm-clean","Choose your cleanliness habit."]);
+ if(!v.smoke)errs.push(["rm-smoke","Choose your smoking habit."]);
+ if(!v.about||v.about.length<10)errs.push(["rm-about","Write a little about yourself (at least 10 characters)."]);
+ return errs}
+function showFieldErrors(errs){
+ clearFieldErrors();
+ errs.forEach(function(e,i){fieldError(e[0],e[1],i>0)});
+ var first=errs.length&&document.getElementById(errs[0][0]);if(first)first.focus();
+ return errs.length===0}
+function roommateCard(r,opts){
+ opts=opts||{};var st=roommateStatus(r),photo=roommatePhoto(r);
+ var reqState=state.roomReq[me().name+":"+r.id];
+ return '<article class="person">'+
+ (photo?'<img class="person-photo" src="'+esc(photo)+'" alt="Photo of '+esc(r.name)+'" loading="lazy">'
+       :'<div class="person-photo person-photo-empty" aria-hidden="true">'+esc(r.initials||initials(r.name||"?"))+'</div>')+
+ '<div style="display:flex;gap:13px;align-items:center;margin-bottom:14px">'+avatarHtml(r.name,photo)+
+ '<span><h3>'+esc(r.name)+'</h3><span class="muted small">Student · '+(r.verified?"✓ Verified student":"Verification pending")+'</span></span>'+
+ ((opts.own||opts.admin)?'<span style="margin-left:auto">'+statusPill(st==="Pending"?"Pending owner approval":st)+'</span>':"")+'</div>'+
+ (st==="Rejected"&&r.reason?'<p class="field-error" role="alert">Owner rejection reason: '+esc(r.reason)+'</p>':"")+
+ '<p class="muted small" style="margin-bottom:12px">'+esc(r.about)+'</p>'+
+ '<div class="pref"><span class="muted">Budget</span><strong>'+esc(r.budget)+'</strong></div>'+
+ '<div class="pref"><span class="muted">Preferred area</span><strong>'+esc(r.area)+'</strong></div>'+
+ '<div class="pref"><span class="muted">Room type</span><strong>'+esc(r.type)+'</strong></div>'+
+ '<div class="pref"><span class="muted">Move-in</span><strong>'+esc(r.moveIn)+'</strong></div>'+
+ '<div class="pref"><span class="muted">Roommates needed</span><strong>'+r.need+'</strong></div>'+
+ '<div class="pref"><span class="muted">Study routine</span><strong>'+esc(r.study)+'</strong></div>'+
+ '<div class="pref"><span class="muted">Cleanliness</span><strong>'+esc(r.clean)+'</strong></div>'+
+ '<div class="pref"><span class="muted">Smoking</span><strong>'+esc(r.smoke)+'</strong></div>'+
+ (opts.admin&&st==="Pending"?'<div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap"><button class="btn btn-dark btn-sm" data-roommate-approve="'+r.id+'" style="flex:1">✓ Approve roommate post</button><button class="btn btn-danger btn-sm" data-roommate-reject="'+r.id+'" style="flex:1">✕ Reject with reason</button></div>'
+ :opts.own?'<p class="muted small" style="margin-top:14px">'+(st==="Pending"?"Waiting for owner approval — other students cannot see this yet.":st==="Approved"?"Approved by the owner — other students can see this post.":"Rejected by the owner — edit it below and send it again.")+'</p>'
+ :'<div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap">'+
+  (r.mine?'<button class="btn btn-outline btn-sm" disabled style="flex:1">Your post</button>'
+   :reqState==="sent"?'<button class="btn btn-outline btn-sm" disabled style="flex:1">Request sent ✓</button>'
+   :'<button class="btn btn-dark btn-sm" data-room-request="'+r.id+'" style="flex:1">'+(isUser()?"Send roommate request":"Log in as Student to connect")+'</button>')+
+  '<button class="btn btn-outline btn-sm" data-action="report" data-target="roommate profile of '+esc(r.name)+'">Report</button></div>')+
+ '</article>'}
+function rejectRoommateModal(id){
+ var r=state.roommates.find(function(x){return idEq(x.id,id)});if(!r)return;
+ openModal(modalHead("Reject this roommate post?",esc(r.name)+" (Student) — the reason is shown to the student.")+
+ '<form data-form="roommate-reject" data-id="'+id+'" style="margin-top:16px" novalidate>'+
+ '<div class="field"><label class="flabel" for="rm-reject-reason">Rejection reason *</label><textarea id="rm-reject-reason" placeholder="e.g. Please add a clear photo and more detail about your budget."></textarea></div>'+
+ '<div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn btn-danger" type="submit">Reject roommate post</button>'+
+ '<button class="btn btn-outline" type="button" data-action="close-modal">Cancel</button></div></form>')}
 /* ---- accounts: registered users get a clean, private account.
    Seeded activity belongs to the demo student / demo owner only. ---- */
 function blankProfile(phone){return {phone:phone||"",area:"Bashundhara R/A",bio:"",showPhone:false,showEmail:true}}
@@ -251,6 +308,7 @@ function demoOwnerAccount(){
  if(!state.accounts["demo-owner"])state.accounts["demo-owner"]={name:"Farhana Ahmed",role:"landlord",demo:true,verification:"Verified",phone:"",saved:[],alerts:[],profile:{phone:"",area:"Bashundhara R/A",bio:"Property owner near UIU.",showPhone:false,showEmail:true}};
  return state.accounts["demo-owner"]}
 function syncSession(){
+ if(state.role==="admin"&&!state.currentEmail){state.adminProfile=JSON.parse(JSON.stringify(state.profile||blankProfile()));return}
  var acc=state.currentEmail?state.accounts[state.currentEmail]:null;
  if(!acc)return;
  acc.saved=state.saved.slice();acc.alerts=state.alerts.slice();
@@ -268,7 +326,7 @@ function clearUserState(){
  state.saved=[];state.alerts=[];state.recent=[];state.compare=[];state.convSel=0;state.loginEmail="";state.forgotEmail="";
  state.applications=[];state.convs=[];state.notifs=[];state.payments=[];state.maint=[];state.reports=[];
  state.feedback=[];state.offers=[];state.roomReq={};state.incomingRoom=[];state.paidApps={};
- state.propImg="";state.maintImg="";state.editListing=0;state.commentOpen=0;
+ state.propImg="";state.maintImg="";state.roommateImg="";state.editListing=0;state.commentOpen=0;
  if(typeof draftPhotos!=="undefined"){draftPhotos=[];draftVerify=""}
  state.profile=blankProfile()}
 function endSession(){
@@ -374,7 +432,8 @@ function monthLabel(key){var m=/^(\d{4})-(\d{2})$/.exec(key||"");return m?new Da
 function paidFor(appId,month){return state.payments.find(function(x){return idEq(x.appId,appId)&&x.month===month})}
 function pendingApprovals(){return state.pendingLandlords.filter(function(x){return x.status==="Pending"}).length+
  state.pendingTenants.filter(function(x){return x.status==="Pending"}).length+
- LISTINGS.filter(function(l){return l.status==="Pending approval"}).length}
+ LISTINGS.filter(function(l){return l.status==="Pending approval"}).length+
+ pendingRoommates().length}
 function ratingSummary(listingId){
  var rs=state.ratings.filter(function(r){return idEq(r.listingId,listingId)});
  if(!rs.length)return null;
@@ -442,7 +501,7 @@ function go(view){
   else if(view==="wanted"){sbFetchProfiles().then(function(){sbFetchWanted();sbFetchOffers()})}
   else if(view==="messages")sbFetchConversations();
   else if(view==="detail")sbFetchRatings();
-  else if(view.indexOf("admin")===0){sbFetchProfiles().then(function(){sbFetchReports();sbFetchFeedback();sbFetchPayments();sbFetchMaintenance();sbFetchApplications();sbFetchRentalPosts();sbFetchOwnProperties();if(typeof sbFetchContactMessages==="function")sbFetchContactMessages()})}
+  else if(view.indexOf("admin")===0){sbFetchProfiles().then(function(){sbFetchReports();sbFetchFeedback();sbFetchPayments();sbFetchMaintenance();sbFetchApplications();sbFetchRentalPosts();sbFetchOwnProperties();sbFetchRoommates();if(typeof sbFetchContactMessages==="function")sbFetchContactMessages()})}
   else if(view==="landlord-tenants"||view==="student-rental"){sbFetchMaintenance();sbFetchPayments()}
  }
  if(ok){var target=hashFor(view);
@@ -461,6 +520,8 @@ window.addEventListener("hashchange",function(){
   if(r.view==="messages")sbFetchConversations();
   else if(r.view==="community")sbFetchProfiles().then(sbFetchCommunity);
   else if(r.view==="notifications")sbFetchNotifications();
+  else if(r.view==="roommates"){sbFetchProfiles().then(function(){sbFetchRoommates();sbFetchRoommateRequests()})}
+  else if(r.view.indexOf("admin")===0){sbFetchProfiles().then(function(){sbFetchRoommates();sbFetchReports();sbFetchFeedback()})}
  }});
 function gate(action,who){
  var account=who==="a Student"?"a student account":who==="a Property Owner"?"a property owner account":
@@ -474,7 +535,7 @@ function requireRoles(roles,action,who){
  gate(action,who);return false}
 function enterAs(role,dest){
  state.role=role;state.entered[role]=true;
- if(role==="admin"){state.currentEmail="";state.saved=[];state.alerts=[];state.profile=blankProfile()}
+ if(role==="admin"){state.currentEmail="";state.saved=[];state.alerts=[];state.profile=JSON.parse(JSON.stringify(state.adminProfile||blankProfile()))}
  go(dest||{guest:"home",student:"student",landlord:"landlord",admin:"admin"}[role]);
  toast(role==="guest"?"Browsing as guest. Log in as a student to apply.":
   "Welcome, "+PEOPLE[role].name+" ("+PEOPLE[role].role+").")}
@@ -520,7 +581,7 @@ function footer(){
  (backendConfigured()?"":'<button data-action="reset-demo" style="display:inline;padding:0;font-size:13px;text-decoration:underline">Reset data</button>')+'</span></div></div></footer>'}
 function shell(active,inner){return header(active)+'<main class="wrap" id="main" tabindex="-1">'+inner+'</main>'+footer()}
 function ownerLine(l){
- return '<span class="owner-line"><span class="avatar sm dark">'+esc(initials(l.landlord))+'</span>'+
+ return '<span class="owner-line">'+avatarHtml(l.landlord,l.ownerAvatar,"sm dark")+
  '<span style="flex:1;min-width:0;font-size:13.5px"><strong>'+esc(l.landlord)+'</strong>'+
  '<span class="muted"> · Owner'+(l.verified?' · ✓ Verified':"")+'</span></span></span>'}
 function listingCard(l){
@@ -543,9 +604,9 @@ function compareBar(){
  state.compare.map(function(id){var l=listing(id);return l?esc(l.name):""}).filter(Boolean).join(" · ")+'</span>'+
  '<span style="margin-left:auto;display:flex;gap:10px;flex-wrap:wrap"><button class="btn btn-lime btn-sm" data-action="open-compare" '+(state.compare.length<2?"disabled":"")+'>Compare side by side</button>'+
  '<button class="btn btn-outline btn-sm" data-action="clear-compare">Clear</button></span></div>'}
-function emptyState(icon,title,text,btn){
+function emptyState(emoji,title,text,btn){
  var em={"🔍":"search","💬":"chat","🔔":"bell","♡":"heart","🏠":"home","📩":"inbox","🗺":"map","🧑‍🤝‍🧑":"users"};
- return '<div class="card empty"><p class="empty-ic" aria-hidden="true">'+window.icon(em[icon]||"search",32)+'</p><h2>'+title+'</h2><p class="muted">'+text+'</p>'+(btn||"")+'</div>'}
+ return '<div class="card empty"><p class="empty-ic" aria-hidden="true">'+icon(em[emoji]||"search",32)+'</p><h2>'+title+'</h2><p class="muted">'+text+'</p>'+(btn||"")+'</div>'}
 
 
 
@@ -762,7 +823,7 @@ function detailView(){
  '<div class="kv"><span class="muted">Distance to UIU</span><strong>'+l.dist.toFixed(1)+' km · '+walkMins(l.dist)+' min walk</strong></div>'+
  applyBtn+'</div>'+
  '<div class="card"><p class="eyebrow" style="margin-bottom:12px">Owner</p>'+
- '<div style="display:flex;gap:13px;align-items:center"><span class="avatar dark">'+esc(initials(l.landlord))+'</span><div><h3>'+esc(l.landlord)+'</h3><p class="muted small">Property Owner · '+esc(l.area)+'</p></div></div>'+
+ '<div style="display:flex;gap:13px;align-items:center">'+avatarHtml(l.landlord,l.ownerAvatar,"dark")+'<div><h3>'+esc(l.landlord)+'</h3><p class="muted small">Property Owner · '+esc(l.area)+'</p></div></div>'+
  '<div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">'+pill("Property Owner")+(l.verified?pill("✓ Verified owner"):pill("Verification pending","pill-peach"))+'</div>'+
  (l.postedBy?'<div class="kv" style="margin-top:14px"><span class="muted">Posted by</span><strong>'+esc(l.postedBy)+' (Student)</strong></div><div class="kv"><span class="muted">Verified by</span><strong>'+esc(l.landlord)+' (Owner)</strong></div>':"")+
  '<div class="kv" style="margin-top:14px"><span class="muted">Contact</span><strong>'+esc((l.showPhone===false&&state.role==="guest")?"Log in to see contact":contactOf(l))+'</strong></div>'+
@@ -829,10 +890,10 @@ function communityView(){
   :'<div style="margin-bottom:20px">'+lockedBox("Log in to post","Guests can read posts. Log in to post or comment.")+'</div>')+
  '<div class="chips" style="margin-bottom:18px">'+POST_TYPES.map(function(t){return '<button class="chip'+(state.postFilter===t?" on":"")+'" data-postfilter="'+t+'">'+t+'</button>'}).join("")+'</div>'+
  '<div class="feed">'+(posts.length?posts.map(function(p){
-  return '<article class="post"><div class="post-head"><span class="avatar">'+esc(p.initials)+'</span><span style="flex:1;min-width:160px"><strong>'+esc(p.author)+'</strong> '+pill(p.authorRole)+(p.verified?' '+pill("✓ Verified"):"")+
+  return '<article class="post"><div class="post-head">'+avatarHtml(p.author,minePost(p)?state.profile.avatar:p.avatar)+'<span style="flex:1;min-width:160px"><strong>'+esc(p.author)+'</strong> '+pill(p.authorRole)+(p.verified?' '+pill("✓ Verified"):"")+
   '<span class="muted small" style="display:block">Posted by '+esc(p.author)+' · '+esc(p.time)+'</span></span>'+pill(p.type)+'</div>'+
   '<p>'+esc(p.text)+'</p>'+
-  p.comments.map(function(c){return '<div class="comment"><strong>'+esc(c.who)+'</strong> ('+esc(c.role||"Student")+') · '+esc(c.text)+'</div>'}).join("")+
+  p.comments.map(function(c){return '<div class="comment">'+avatarHtml(c.who,c.mine?state.profile.avatar:c.avatar,"sm")+' <strong>'+esc(c.who)+'</strong> ('+esc(c.role||"Student")+') · '+esc(c.text)+'</div>'}).join("")+
   (idEq(state.commentOpen,p.id)?'<form data-form="comment" data-postid="'+p.id+'" style="margin-top:14px"><div class="chat-form"><input id="comment-'+p.id+'" type="text" placeholder="Write a comment…" aria-label="Comment"><button class="btn btn-dark btn-sm" type="submit">Comment</button></div></form>':"")+
   '<div class="post-actions"><button class="actbtn'+(p.liked?" on":"")+'" data-like="'+p.id+'">'+(p.liked?"♥":"♡")+' '+p.likes+'</button>'+
   '<button class="actbtn" data-comment-toggle="'+p.id+'">'+icon("chat",15)+' '+p.comments.length+' comments</button>'+
@@ -851,53 +912,77 @@ function communityView(){
  )}
 function roommatesView(){
  var rf=state.roomFilter;
- var roommates=state.roommates.filter(function(r){
+ var approved=state.roommates.filter(function(r){return roommateStatus(r)==="Approved"&&!r.mine});
+ var roommates=approved.filter(function(r){
   if(rf.area&&r.area!==rf.area)return false;
   if(rf.type&&r.type.indexOf(rf.type)===-1)return false;
-  if(rf.budget){var nums=r.budget.replace(/,/g,"").match(/\d+/g)||[];if(nums.length&&parseInt(nums[0],10)>parseInt(rf.budget,10))return false}
+  if(rf.budget){var nums=String(r.budget).replace(/,/g,"").match(/\d+/g)||[];if(nums.length&&parseInt(nums[0],10)>parseInt(rf.budget,10))return false}
   return true});
+ var own=isUser()?state.roommates.find(function(r){return r.mine}):null;
+ var photoPreview=state.roommateImg||(own?own.photo:"")||state.profile.avatar||"";
+ var postSection;
+ if(isUser()){
+  postSection='<section class="card" style="margin-top:22px"><h2 style="margin-bottom:6px">'+(own?"Your roommate post":"Post your roommate need")+'</h2>'+
+  '<p class="muted small" style="margin-bottom:14px">Add your picture and all information. The owner checks every post first — it shows to other students only after owner approval.</p>'+
+  (own?'<div class="people" style="grid-template-columns:minmax(0,420px);margin-bottom:18px">'+roommateCard(own,{own:true})+'</div>':"")+
+  '<form data-form="roommate-profile" novalidate>'+
+  '<div class="field"><span class="flabel">Your picture *</span>'+
+  (photoPreview?'<img class="preview-img" src="'+esc(photoPreview)+'" alt="Your roommate post picture preview" style="height:180px">':"")+
+  '<button type="button" class="upload" id="rm-photo" data-upload="roommate">'+(photoPreview?"✓ Picture added — tap to change":"+ Add your picture")+'</button>'+
+  '<input type="file" accept="image/*" id="upload-roommate" hidden>'+
+  '<p class="muted tiny" style="margin-top:6px">'+(state.roommateImg||(own&&own.photo)?"This picture shows on your roommate card after approval.":state.profile.avatar?"Your profile picture will be used — tap to use a different picture.":"A clear picture of yourself is required.")+'</p></div>'+
+  '<div class="grid3">'+
+  '<div class="field"><label class="flabel" for="rm-budget">Budget *</label><input id="rm-budget" type="text" placeholder="e.g. ৳ 5,000–6,500" value="'+esc(own?own.budget:"")+'"></div>'+
+  '<div class="field"><label class="flabel" for="rm-area">Preferred area *</label><select id="rm-area"><option value="">Select area</option>'+AREAS.map(function(a){return '<option'+(own&&own.area===a.name?' selected':'')+'>'+a.name+'</option>'}).join("")+'</select></div>'+
+  '<div class="field"><label class="flabel" for="rm-type">Room type *</label><select id="rm-type"><option value="">Select room type</option>'+['Shared','Mess','Apartment share','Shared / Mess'].map(function(t){return '<option'+(own&&own.type===t?' selected':'')+'>'+t+'</option>'}).join("")+'</select></div></div>'+
+  '<div class="grid3"><div class="field"><label class="flabel" for="rm-move">Move-in date *</label><input id="rm-move" type="date" value="'+esc(roommateMoveIso(own))+'"></div>'+
+  '<div class="field"><label class="flabel" for="rm-need">Roommates needed *</label><input id="rm-need" type="number" min="1" max="5" value="'+(own?own.need:1)+'"></div>'+
+  '<div class="field"><label class="flabel" for="rm-study">Study routine *</label><input id="rm-study" type="text" placeholder="e.g. Late-night study" value="'+esc(own?own.study:"")+'"></div></div>'+
+  '<div class="grid2"><div class="field"><label class="flabel" for="rm-clean">Cleanliness *</label><select id="rm-clean"><option value="">Select</option>'+['Very tidy','Tidy','Relaxed'].map(function(t){return '<option'+(own&&own.clean===t?' selected':'')+'>'+t+'</option>'}).join("")+'</select></div>'+
+  '<div class="field"><label class="flabel" for="rm-smoke">Smoking *</label><select id="rm-smoke"><option value="">Select</option>'+['Non-smoker','Smoker','Outside only'].map(function(t){return '<option'+(own&&own.smoke===t?' selected':'')+'>'+t+'</option>'}).join("")+'</select></div></div>'+
+  '<div class="field"><label class="flabel" for="rm-about">About you *</label><textarea id="rm-about" placeholder="Department, habits, what you are looking for.">'+esc(own?own.about:"")+'</textarea></div>'+
+  '<div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn btn-dark" type="submit">'+(own?"Save and send for owner approval again":"Send for owner approval")+'</button>'+
+  (own?'<button class="btn btn-danger" type="button" data-roommate-delete="'+own.id+'">Delete my post</button>':"")+'</div>'+
+  '<p class="muted tiny" style="margin-top:10px">Editing your post sends it back to Pending owner approval.</p></form></section>';
+ }else if(state.role==="admin"){
+  postSection='<section class="card" style="margin-top:22px"><h2 style="margin-bottom:6px">Roommate post approvals</h2>'+
+  '<p class="muted small" style="margin-bottom:14px">'+pendingRoommates().length+' roommate post(s) waiting for your approval. Students post here; only you (the owner) can approve them.</p>'+
+  '<button class="btn btn-dark" data-go="admin-verify">Review roommate posts →</button></section>';
+ }else if(isOwner()){
+  postSection='<section class="card" style="margin-top:22px"><h2 style="margin-bottom:6px">Post your roommate need</h2>'+
+  '<p class="muted small">Roommate posts are for students. As a landlord you can browse approved student posts above and message students from Wanted posts.</p></section>';
+ }else{
+  postSection='<div style="margin-top:22px">'+lockedBox("Log in as a Student to post","Students can post their roommate need with a picture. The owner approves it before other students see it.")+'</div>';
+ }
  return shell("roommates",
- '<div class="sec-head"><div><h1>Find a roommate</h1><p>Match on budget, area and move-in date.</p></div></div>'+
+ '<div class="sec-head"><div><h1>Find a roommate</h1><p>Owner-approved student posts. Match on budget, area and move-in date.</p></div></div>'+
  '<form class="filterbar" data-form="room-filter"><div class="filter-grid" style="grid-template-columns:1fr 1fr 1fr auto">'+
   '<select id="rmarea" aria-label="Preferred area"><option value="">Any area</option>'+AREAS.map(function(a){return '<option'+(rf.area===a.name?' selected':'')+'>'+a.name+'</option>'}).join("")+'</select>'+
   '<select id="rmbudget" aria-label="Budget"><option value="">Any budget</option>'+[4000,6000,8000,10000,15000].map(function(b){return '<option value="'+b+'"'+(rf.budget===String(b)?' selected':'')+'>Up to '+taka(b)+'</option>'}).join("")+'</select>'+
   '<select id="rmtype" aria-label="Room type"><option value="">Any room type</option>'+['Shared','Mess','Apartment share'].map(function(t){return '<option'+(rf.type===t?' selected':'')+'>'+t+'</option>'}).join("")+'</select>'+
  '<button class="btn btn-dark" type="submit">Filter</button></div></form>'+
-  (roommates.length?'<div class="people">'+roommates.map(function(r){
-  var st=state.roomReq[me().name+":"+r.id];
-  return '<article class="person"><div style="display:flex;gap:13px;align-items:center;margin-bottom:14px"><span class="avatar">'+esc(r.initials)+'</span><span><h3>'+esc(r.name)+'</h3><span class="muted small">Student · '+(r.verified?"✓ Verified student":"Verification pending")+'</span></span></div>'+
-  '<p class="muted small" style="margin-bottom:12px">'+esc(r.about)+'</p>'+
-  '<div class="pref"><span class="muted">Budget</span><strong>'+esc(r.budget)+'</strong></div>'+
-  '<div class="pref"><span class="muted">Preferred area</span><strong>'+esc(r.area)+'</strong></div>'+
-  '<div class="pref"><span class="muted">Room type</span><strong>'+esc(r.type)+'</strong></div>'+
-  '<div class="pref"><span class="muted">Move-in</span><strong>'+esc(r.moveIn)+'</strong></div>'+
-  '<div class="pref"><span class="muted">Roommates needed</span><strong>'+r.need+'</strong></div>'+
-  '<div class="pref"><span class="muted">Study routine</span><strong>'+esc(r.study)+'</strong></div>'+
-  '<div class="pref"><span class="muted">Cleanliness</span><strong>'+esc(r.clean)+'</strong></div>'+
-  '<div class="pref"><span class="muted">Smoking</span><strong>'+esc(r.smoke)+'</strong></div>'+
-  '<div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap">'+
-  (r.mine?'<button class="btn btn-outline btn-sm" disabled style="flex:1">Your profile</button>'
-   :st==="sent"?'<button class="btn btn-outline btn-sm" disabled style="flex:1">Request sent ✓</button>'
-   :'<button class="btn btn-dark btn-sm" data-room-request="'+r.id+'" style="flex:1">'+(isUser()?"Send roommate request":"Log in as Student to connect")+'</button>')+
-  '<button class="btn btn-outline btn-sm" data-action="report" data-target="roommate profile of '+esc(r.name)+'">Report</button></div></article>'}).join("")+'</div>'
-  :emptyState("🧑‍🤝‍🧑",state.roommates.length?"No roommates match those filters":"No roommate profiles yet","Try another area, budget or room type.",'<button class="btn btn-dark" data-action="clear-room-filters" style="margin-top:16px">Clear Filters</button>'))+
- (isUser()?(function(){var own=state.roommates.find(function(r){return r.mine});
-  return '<section class="card" style="margin-top:22px"><h2 style="margin-bottom:6px">'+(own?"Your roommate profile":"Add your roommate profile")+'</h2>'+
-  '<p class="muted small" style="margin-bottom:14px">Other students see this when they look for a roommate.</p>'+
-  '<form data-form="roommate-profile"><div class="grid3">'+
-  '<div class="field"><label class="flabel" for="rm-budget">Budget</label><input id="rm-budget" type="text" placeholder="e.g. ৳ 5,000–6,500" value="'+esc(own?own.budget:"")+'" required></div>'+
-  '<div class="field"><label class="flabel" for="rm-area">Preferred area</label><select id="rm-area">'+AREAS.map(function(a){return '<option'+(own&&own.area===a.name?' selected':'')+'>'+a.name+'</option>'}).join("")+'</select></div>'+
-  '<div class="field"><label class="flabel" for="rm-type">Room type</label><select id="rm-type">'+['Shared','Mess','Apartment share','Shared / Mess'].map(function(t){return '<option'+(own&&own.type===t?' selected':'')+'>'+t+'</option>'}).join("")+'</select></div></div>'+
-  '<div class="grid3"><div class="field"><label class="flabel" for="rm-move">Move-in</label><input id="rm-move" type="text" placeholder="e.g. 1 January 2027" value="'+esc(own?own.moveIn:"")+'"></div>'+
-  '<div class="field"><label class="flabel" for="rm-need">Roommates needed</label><input id="rm-need" type="number" min="1" max="5" value="'+(own?own.need:1)+'"></div>'+
-  '<div class="field"><label class="flabel" for="rm-study">Study routine</label><input id="rm-study" type="text" placeholder="e.g. Late-night study" value="'+esc(own?own.study:"")+'"></div></div>'+
-  '<div class="grid2"><div class="field"><label class="flabel" for="rm-clean">Cleanliness</label><input id="rm-clean" type="text" placeholder="e.g. Tidy" value="'+esc(own?own.clean:"")+'"></div>'+
-  '<div class="field"><label class="flabel" for="rm-smoke">Smoking</label><select id="rm-smoke">'+['Non-smoker','Smoker'].map(function(t){return '<option'+(own&&own.smoke===t?' selected':'')+'>'+t+'</option>'}).join("")+'</select></div></div>'+
-  '<div class="field"><label class="flabel" for="rm-about">About you</label><textarea id="rm-about" placeholder="Department, habits, what you are looking for.">'+esc(own?own.about:"")+'</textarea></div>'+
-  '<div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn btn-dark" type="submit">'+(own?"Save profile":"Publish profile")+'</button>'+
-  (own?'<button class="btn btn-danger" type="button" data-roommate-delete="'+own.id+'">Delete my profile</button>':"")+'</div></form></section>'})():"")+
+  (roommates.length?'<div class="people">'+roommates.map(function(r){return roommateCard(r)}).join("")+'</div>'
+  :emptyState("🧑‍🤝‍🧑",approved.length?"No roommates match those filters":"No approved roommate posts yet",
+    approved.length?"Try another area, budget or room type.":"No roommate posts yet — be the first to post your roommate need below.",
+    approved.length?'<button class="btn btn-dark" data-action="clear-room-filters" style="margin-top:16px">Clear Filters</button>'
+     :(isUser()?"":'<button class="btn btn-dark" data-go="login" data-auth-role="student" style="margin-top:16px">Log in as Student to post</button>')))+
+ postSection+
  '<div class="banner-pale"><strong>Stay safe.</strong><span class="muted">Meet on campus first. Report anything that feels off.</span></div>'
  )}
+function roommateApprovalsHtml(){
+ var pend=pendingRoommates();
+ var done=state.roommates.filter(function(r){return roommateStatus(r)!=="Pending"});
+ return '<section class="card" style="margin-bottom:20px"><div class="card-head"><div><h2>Roommate post approvals</h2>'+
+ '<p class="muted small">Students post their roommate need with a picture. Approve it to show it to other students, or reject with a reason.</p></div>'+
+ pill(pend.length+" pending",pend.length?"pill-peach":"")+'</div>'+
+ (pend.length?'<div class="people">'+pend.map(function(r){return roommateCard(r,{admin:true})}).join("")+'</div>'
+  :'<p class="muted small">No roommate posts waiting. New student posts will appear here for your approval.</p>')+
+ (done.length?'<h3 style="margin:20px 0 10px">Decided roommate posts ('+done.length+')</h3>'+
+  done.map(function(r){var st=roommateStatus(r);
+   return '<div class="kv"><span>'+avatarHtml(r.name,roommatePhoto(r),"sm")+' <strong>'+esc(r.name)+'</strong> · '+esc(r.area)+' · '+esc(r.budget)+
+   (st==="Rejected"&&r.reason?'<span class="muted small" style="display:block">Reason: '+esc(r.reason)+'</span>':"")+
+   '</span>'+statusPill(st)+'</div>'}).join(""):"")+
+ '</section>'}
 function wantedView(){
  var myOffers=state.offers.filter(function(o){var w=state.wanted.find(function(x){return idEq(x.id,o.wantedId)});return w&&minePost(w)});
  var postBox=isUser()
@@ -919,7 +1004,7 @@ function wantedView(){
  '<div class="sec-head"><div><h1>Students looking for a place</h1><p>Students post what they need. Owners send offers.</p></div></div>'+
  '<div class="cols-uneven"><div class="stack">'+
  state.wanted.map(function(w){
-  return '<article class="post"><div class="post-head"><span class="avatar">'+esc(w.initials)+'</span><span style="flex:1;min-width:160px"><strong>'+esc(w.author)+'</strong> '+pill("Student")+(w.verified?' '+pill("✓ Verified student"):pill("Verification pending","pill-peach"))+
+  return '<article class="post"><div class="post-head">'+avatarHtml(w.author,minePost(w)?state.profile.avatar:w.avatar)+'<span style="flex:1;min-width:160px"><strong>'+esc(w.author)+'</strong> '+pill("Student")+(w.verified?' '+pill("✓ Verified student"):pill("Verification pending","pill-peach"))+
   '<span class="muted small" style="display:block">Posted by '+esc(w.author)+' · '+esc(w.area)+' · Move-in '+esc(w.moveIn)+'</span></span>'+statusPill(w.status)+'</div>'+
   '<h3>'+esc(w.title)+'</h3><p class="muted" style="margin-top:6px">'+esc(w.prefs)+'</p>'+
   '<div class="chips"><span class="chip">Budget '+esc(w.budget)+'</span><span class="chip">'+esc(w.type)+'</span>'+(w.need?'<span class="chip">Needs '+w.need+' roommate'+(w.need>1?"s":"")+'</span>':"")+'</div>'+
@@ -934,7 +1019,7 @@ function wantedView(){
  (state.wanted.length?"":emptyState("🏠","No wanted posts yet","No posts yet — be the first to post what you need.",isUser()?"":'<button class="btn btn-dark" data-go="login" data-auth-role="student" style="margin-top:16px">Log in as Student to post</button>'))+
  '</div>'+postBox+'</div>'
  )}
-function convOther(c){return isUser()?{name:c.ownerName,role:"Property Owner"}:{name:c.userName,role:"Student"}}
+function convOther(c){return isUser()?{name:c.ownerName,role:"Property Owner",avatar:c.ownerAvatar||""}:{name:c.userName,role:"Student",avatar:c.studentAvatar||""}}
 function messagesView(){
  var convs=myConvs();
  var conv=convs.find(function(c){return idEq(c.id,state.convSel)})||convs[0];
@@ -947,9 +1032,9 @@ function messagesView(){
  return shell("messages",head+
  '<div class="chat-layout"><div>'+convs.map(function(c){
    var o=convOther(c),last=c.msgs[c.msgs.length-1],un=c.unread[state.role]||0;
-   return '<button class="conv'+(idEq(c.id,conv.id)?" sel":"")+'" data-conv="'+c.id+'"><span class="avatar">'+initials(o.name)+'</span><span style="flex:1;min-width:0"><strong style="display:block">'+esc(o.name)+' · '+o.role+'</strong><span class="muted small" style="display:block">'+esc(c.context)+'</span><span class="muted small" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(last?last.text:"")+'</span></span>'+
+   return '<button class="conv'+(idEq(c.id,conv.id)?" sel":"")+'" data-conv="'+c.id+'">'+avatarHtml(o.name,o.avatar)+'<span style="flex:1;min-width:0"><strong style="display:block">'+esc(o.name)+' · '+o.role+'</strong><span class="muted small" style="display:block">'+esc(c.context)+'</span><span class="muted small" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(last?last.text:"")+'</span></span>'+
    (un?'<span class="badge" style="position:static">'+un+'</span>':"")+'</button>'}).join("")+'</div>'+
- '<section class="card"><div class="card-head"><div style="display:flex;gap:13px;align-items:center"><span class="avatar dark">'+initials(other.name)+'</span><span><h2>'+esc(other.name)+' '+pill(other.role)+'</h2><p class="muted small">'+esc(conv.context)+'</p></span></div>'+
+ '<section class="card"><div class="card-head"><div style="display:flex;gap:13px;align-items:center">'+avatarHtml(other.name,other.avatar,"dark")+'<span><h2>'+esc(other.name)+' '+pill(other.role)+'</h2><p class="muted small">'+esc(conv.context)+'</p></span></div>'+
  '<div style="display:flex;gap:8px"><button class="btn btn-outline btn-sm" data-action="block" data-name="'+esc(other.name)+'">Block</button><button class="btn btn-outline btn-sm" data-action="report" data-target="conversation with '+esc(other.name)+'">Report</button></div></div>'+
  '<p class="lock-note">'+icon("lock",16)+' Only you and '+esc(other.name)+' can see this conversation.</p>'+
  '<div class="chat">'+conv.msgs.map(function(m){var mine=m.role===state.role;
@@ -974,7 +1059,7 @@ function profileView(){
  '<div class="sec-head"><div><h1>'+esc(p.name)+'</h1><p>'+esc(p.role)+' · '+esc(p.badge)+'</p></div>'+
  '<button class="btn btn-outline" data-action="sign-out">Logout</button></div>'+
  '<div class="cols"><section class="card"><div style="display:flex;gap:16px;align-items:center;margin-bottom:20px"><span class="avatar" style="width:64px;height:64px;font-size:20px">'+(pr.avatar?'<img src="'+esc(pr.avatar)+'" alt="Profile photo">':esc(p.initials))+'</span>'+
- '<div><h2>'+esc(p.name)+'</h2><p class="muted small">'+esc(pr.area)+' · '+esc(p.badge)+'</p><button class="dl" data-upload="avatar">Change photo</button>'+(pr.avatar?'<button class="dl" data-action="remove-avatar">Remove photo</button>':"")+'<input type="file" accept="image/*" id="upload-avatar" hidden></div></div>'+
+ '<div><h2>'+esc(p.name)+'</h2><p class="muted small">'+esc(pr.area)+' · '+esc(p.badge)+'</p><button class="dl" data-upload="avatar">'+(pr.avatar?"Change photo":"Add profile picture")+'</button>'+(pr.avatar?'<button class="dl" data-action="remove-avatar">Remove photo</button>':"")+'<input type="file" accept="image/*" id="upload-avatar" hidden><p class="muted tiny" style="margin-top:6px">Your picture saves straight away and shows on your posts, roommate card and inbox.</p></div></div>'+
  '<form data-form="profile"><div class="field"><label class="flabel" for="prname">Display name</label><input id="prname" type="text" value="'+esc(p.name)+'"></div>'+
  '<div class="grid2"><div class="field"><label class="flabel" for="prphone">Phone</label><input id="prphone" type="tel" placeholder="e.g. +880 17XX-XXXXXX" value="'+esc(pr.phone)+'"></div>'+
  '<div class="field"><label class="flabel" for="prarea">Area</label><select id="prarea">'+AREAS.map(function(a){return '<option'+(pr.area===a.name?" selected":"")+'>'+a.name+'</option>'}).join("")+'</select></div></div>'+
@@ -1167,7 +1252,7 @@ function workspace(role,active,inner){
   return '<button class="side-item'+(it[0]===active&&!it[3]?" active":"")+'" data-go="'+it[0]+'"'+(it[3]?' data-scroll="'+it[3]+'"':"")+'>'+icon(it[2]||"grid",18)+'<span>'+it[1]+'</span>'+badge+'</button>'}).join("")+
  '<button class="side-item" data-action="feedback">'+icon("star",18)+'<span>Give feedback</span></button>'+
  '<button class="side-item" data-action="sign-out">'+icon("logout",18)+'<span>Logout</span></button></nav>'+
- '<div class="side-user"><span class="avatar">'+esc(p.initials)+'</span><span class="who"><strong style="display:block;font-size:14px">'+esc(p.name)+'</strong><span style="color:#9DBFA9;font-size:12px">'+esc(p.badge)+'</span></span></div></aside>'+
+ '<div class="side-user">'+avatarHtml(p.name,state.profile.avatar)+'<span class="who"><strong style="display:block;font-size:14px">'+esc(p.name)+'</strong><span style="color:#9DBFA9;font-size:12px">'+esc(p.badge)+'</span></span></div></aside>'+
  '<div style="min-width:0"><div class="ws-back"><button class="btn btn-outline btn-sm" data-go="home">← Home</button>'+
  '<button class="btn btn-outline btn-sm" data-go="explore">Explore Rentals</button>'+
  '<button class="btn btn-outline btn-sm" data-go="map">Map</button></div>'+inner+'</div></div></main>'+footer()}
@@ -1668,7 +1753,7 @@ function adminVerify(){
  var pendingListings=LISTINGS.filter(function(l){return l.status==="Pending approval"||l.status==="Draft"});
  var pl=state.pendingLandlords,pt=state.pendingTenants;
  return workspace("admin","admin-verify",
- pageHead("Approvals & categories","Approve property owner accounts (proximity to UIU + legitimacy), approve student accounts (student ID), approve new listings, and manage property categories.",pill(pendingApprovals()+" pending","pill-peach"))+
+ pageHead("Approvals & categories","Approve property owner accounts, student accounts, new listings and student roommate posts, and manage property categories.",pill(pendingApprovals()+" pending","pill-peach"))+
  '<section class="card" style="margin-bottom:20px"><div class="card-head"><div><h2>Property Owner account approvals</h2><p class="muted small">Check distance from UIU and legitimacy documents before approving.</p></div>'+pill(pl.filter(function(x){return x.status==="Pending"}).length+" pending","pill-peach")+'</div>'+
  (pl.length?'<div class="stack">'+pl.map(function(x){
    return '<div class="subcard"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><strong>'+esc(x.name)+' '+pill("Property Owner")+'</strong>'+statusPill(x.status)+'</div>'+
@@ -1686,6 +1771,7 @@ function adminVerify(){
    return ["<strong>"+esc(l.name)+"</strong><span class='muted small' style='display:block'>"+esc(l.area)+"</span>",esc(l.landlord),esc(l.cat),l.dist.toFixed(1)+" km",taka(l.price),statusPill(l.status),
    '<span style="display:flex;gap:10px;justify-content:flex-end"><button class="dl" data-listing-status="'+l.id+':Published">Approve</button><button class="dl" data-listing-status="'+l.id+':Rejected" style="color:var(--red)">Reject</button></span>']}))
   :'<p class="muted small">No listings awaiting approval. When a property owner posts a property, it will appear here.</p>')+'</section>'+
+ roommateApprovalsHtml()+
  '<section class="card"><div class="card-head"><div><h2>Property categories</h2><p class="muted small">Single room, shared, mess, sublet and more. Active categories drive the browse filters and the property owner add-property form.</p></div>'+
  '<button class="btn btn-dark btn-sm" data-action="add-category">+ Add category</button></div>'+
  table(["Category","Description","Listings","Status","Action"],state.categories.map(function(c){
@@ -1953,7 +2039,7 @@ function shareText(text){
   navigator.clipboard.writeText(text).then(function(){toast("Copied — paste it anywhere to share.")},function(){toast(text)});
  }else toast(text)}
 document.addEventListener("click",function(e){
- var t=e.target.closest("[data-go],[data-auth-role],[data-detail],[data-pin],[data-action],[data-star],[data-area],[data-upload],[data-login-choice],[data-reg-role],[data-save],[data-compare],[data-share],[data-share-post],[data-cat-chip],[data-photo],[data-slot],[data-band],[data-postfilter],[data-like],[data-comment-toggle],[data-clear-filter],[data-edit-post],[data-delete-post],[data-room-request],[data-roommate-delete],[data-wanted-toggle],[data-wanted-close],[data-wanted-delete],[data-send-offer],[data-offer-accept],[data-offer-reject],[data-conv],[data-notif],[data-privacy],[data-alert],[data-cancel-app],[data-app-accept],[data-app-reject],[data-app-review],[data-edit-listing],[data-delete-listing],[data-listing-status],[data-maint-status],[data-report-resolve],[data-report-dismiss],[data-feedback-remove],[data-rating-remove],[data-approve-landlord],[data-reject-landlord],[data-approve-tenant],[data-reject-tenant],[data-toggle-category],[data-password-toggle],[data-app-details],[data-confirm-delete],[data-verify-filter],[data-rental-accept],[data-rental-reject],[data-rental-photo],[data-rental-verify-photo],[data-draft-remove],[data-draft-verify-remove]");
+ var t=e.target.closest("[data-go],[data-auth-role],[data-detail],[data-pin],[data-action],[data-star],[data-area],[data-upload],[data-login-choice],[data-reg-role],[data-save],[data-compare],[data-share],[data-share-post],[data-cat-chip],[data-photo],[data-slot],[data-band],[data-postfilter],[data-like],[data-comment-toggle],[data-clear-filter],[data-edit-post],[data-delete-post],[data-room-request],[data-roommate-delete],[data-roommate-approve],[data-roommate-reject],[data-wanted-toggle],[data-wanted-close],[data-wanted-delete],[data-send-offer],[data-offer-accept],[data-offer-reject],[data-conv],[data-notif],[data-privacy],[data-alert],[data-cancel-app],[data-app-accept],[data-app-reject],[data-app-review],[data-edit-listing],[data-delete-listing],[data-listing-status],[data-maint-status],[data-report-resolve],[data-report-dismiss],[data-feedback-remove],[data-rating-remove],[data-approve-landlord],[data-reject-landlord],[data-approve-tenant],[data-reject-tenant],[data-toggle-category],[data-password-toggle],[data-app-details],[data-confirm-delete],[data-verify-filter],[data-rental-accept],[data-rental-reject],[data-rental-photo],[data-rental-verify-photo],[data-draft-remove],[data-draft-verify-remove]");
  if(!t)return;
  var d=t.dataset;
  if(d.loginChoice){
@@ -2002,12 +2088,23 @@ document.addEventListener("click",function(e){
   state.commentOpen=state.commentOpen===d.commentToggle?0:d.commentToggle;render();return}
  if(d.editPost){editPostModal(d.editPost);return}
  if(d.deletePost){state.posts=state.posts.filter(function(x){return x.id!==d.deletePost});render();toast("Post removed.");return}
+ if(d.roommateApprove||d.roommateReject){
+  if(state.role!=="admin"){toast("Only the site owner can approve roommate posts.");return}
+  var rmPost=state.roommates.find(function(x){return idEq(x.id,d.roommateApprove||d.roommateReject)});
+  if(!rmPost)return;
+  if(d.roommateReject){rejectRoommateModal(rmPost.id);return}
+  rmPost.status="Approved";rmPost.reason="";
+  notify("student","🧑‍🤝‍🧑","Roommate post approved","Your roommate post was approved by the owner and is now visible to other students.","roommates",rmPost.name);
+  state.activity.unshift("Admin approved roommate post: "+rmPost.name);
+  render();toast(rmPost.name+"'s roommate post approved — now visible to students.");return}
  if(d.roomRequest){if(!requireRoles(["student"],"send roommate requests","a Student"))return;
+  var rmTarget=state.roommates.find(function(x){return idEq(x.id,d.roomRequest)});
+  if(!rmTarget||roommateStatus(rmTarget)!=="Approved"){toast("This roommate post is not approved yet.");return}
   state.roomReq[PEOPLE.student.name+":"+d.roomRequest]="sent";notify("student","🧑‍🤝‍🧑","Roommate","Your roommate request was sent.","roommates",PEOPLE.student.name);render();toast("Roommate request sent.");return}
  if(d.wantedToggle){var w=state.wanted.find(function(x){return idEq(x.id,d.wantedToggle)});w.status=w.status==="Open"?"Paused":"Open";render();toast("Wanted post "+w.status.toLowerCase()+".");return}
  if(d.wantedClose){state.wanted.find(function(x){return idEq(x.id,d.wantedClose)}).status="Closed";render();toast("Wanted post closed.");return}
  if(d.wantedDelete){state.wanted=state.wanted.filter(function(x){return x.id!==d.wantedDelete});render();toast("Wanted post deleted.");return}
- if(d.roommateDelete){state.roommates=state.roommates.filter(function(x){return x.id!==d.roommateDelete});render();toast("Roommate profile deleted.");return}
+ if(d.roommateDelete){state.roommates=state.roommates.filter(function(x){return !idEq(x.id,d.roommateDelete)});state.roommateImg="";render();toast("Roommate post deleted.");return}
  if(d.sendOffer){if(!requireRoles(["landlord"],"send offers to students","a Property Owner"))return;
   offerModal(d.sendOffer);return}
  if(d.offerAccept||d.offerReject){var o=state.offers.find(function(x){return idEq(x.id,(d.offerAccept||d.offerReject))});
@@ -2149,13 +2246,13 @@ document.addEventListener("click",function(e){
 function clearFieldErrors(){
  document.querySelectorAll(".field-error").forEach(function(el){el.remove()});
  document.querySelectorAll("[aria-invalid]").forEach(function(el){el.removeAttribute("aria-invalid")})}
-function fieldError(id,msg){
- clearFieldErrors();
+function fieldError(id,msg,keep){
+ if(!keep)clearFieldErrors();
  var el=document.getElementById(id);if(!el)return;
  el.setAttribute("aria-invalid","true");
  var box=el.closest(".field")||el.parentNode;
  var err=document.createElement("p");err.className="field-error";err.setAttribute("role","alert");err.textContent=msg;
- box.appendChild(err);el.focus()}
+ box.appendChild(err);if(!keep)el.focus()}
 document.addEventListener("submit",function(e){
  var f=e.target.closest("[data-form]");if(!f)return;e.preventDefault();var kind=f.dataset.form;
  function val(id){var el=document.getElementById(id);return el?el.value.trim():""}
@@ -2287,16 +2384,16 @@ document.addEventListener("submit",function(e){
   state.stars.property=0;state.stars.owner=0;render();toast("Thanks — your rating is now public on this property.")}
  else if(kind==="new-post"){
   if(!requireRoles(["student","landlord"],"post in the community","a Student or Property Owner"))return;
-  state.posts.unshift({id:Date.now(),author:me().name,initials:me().initials,authorRole:me().role,verified:me().badge.indexOf("Verified")===0,type:val("nptype"),time:"Just now",text:val("nptext")+(val("nparea")?" ("+val("nparea")+")":""),likes:0,liked:false,comments:[],mine:true});
+  state.posts.unshift({id:Date.now(),author:me().name,initials:me().initials,authorRole:me().role,verified:me().badge.indexOf("Verified")===0,type:val("nptype"),time:"Just now",text:val("nptext")+(val("nparea")?" ("+val("nparea")+")":""),likes:0,liked:false,comments:[],mine:true,avatar:state.profile.avatar||""});
   state.postFilter="All";render();toast("Posted to the community as "+me().name+" ("+me().role+").")}
  else if(kind==="comment"){
   if(!requireRoles(["student","landlord"],"comment","a Student or Property Owner"))return;
   var pid=f.dataset.postid,ctext=val("comment-"+pid);if(!ctext)return;
-  state.posts.find(function(p){return idEq(p.id,pid)}).comments.push({who:me().name,role:me().role,text:ctext});render();toast("Comment posted.")}
+  state.posts.find(function(p){return idEq(p.id,pid)}).comments.push({who:me().name,role:me().role,text:ctext,mine:true,avatar:state.profile.avatar||""});render();toast("Comment posted.")}
  else if(kind==="edit-post"){state.posts.find(function(p){return idEq(p.id,f.dataset.postid)}).text=val("eptext");closeModal();render();toast("Post updated.")}
  else if(kind==="new-wanted"){
   if(!requireRoles(["student"],"post accommodation wanted","a Student"))return;
-  state.wanted.unshift({id:Date.now(),author:PEOPLE.student.name,initials:PEOPLE.student.initials,verified:PEOPLE.student.badge==="Verified student",title:val("wtitle"),budget:"৳ "+val("wbudget"),area:val("warea"),type:val("wtype"),moveIn:val("wmove")?new Date(val("wmove")).toLocaleDateString("en-GB",{month:"long",year:"numeric"}):"Flexible",need:parseInt(val("wneed"),10)||0,prefs:val("wprefs"),status:"Open",mine:true});
+  state.wanted.unshift({id:Date.now(),author:PEOPLE.student.name,initials:PEOPLE.student.initials,verified:PEOPLE.student.badge==="Verified student",title:val("wtitle"),budget:"৳ "+val("wbudget"),area:val("warea"),type:val("wtype"),moveIn:val("wmove")?new Date(val("wmove")).toLocaleDateString("en-GB",{month:"long",year:"numeric"}):"Flexible",need:parseInt(val("wneed"),10)||0,prefs:val("wprefs"),status:"Open",mine:true,avatar:state.profile.avatar||""});
   notify("landlord","🏠","Wanted post",PEOPLE.student.name+" (Student) posted: "+val("wtitle")+".","wanted");
   render();toast("Wanted post published — property owners can now send you offers in your inbox.")}
  else if(kind==="offer"){var w=state.wanted.find(function(x){return idEq(x.id,f.dataset.wanted)});
@@ -2378,7 +2475,7 @@ document.addEventListener("submit",function(e){
   state.activity.unshift("Admin announcement published");render();toast("Announcement published to the community.")}
  else if(kind==="profile"){
   if(val("prname").length<3){toast("Please enter your full name.");return}
-  if(val("prphone").replace(/\D/g,"").length<10){toast("Please enter a valid phone number.");return}
+  if(val("prphone")&&val("prphone").replace(/\D/g,"").length<10){toast("Please enter a valid phone number.");return}
   state.profile.phone=val("prphone");state.profile.area=val("prarea");state.profile.bio=val("prbio");
   var pn=val("prname");if(pn&&loggedIn()){renamePerson(state.role,me().name,pn);me().name=pn;me().initials=initials(pn)}
   syncSession()
@@ -2400,13 +2497,31 @@ document.addEventListener("submit",function(e){
   toast("Occupancy & revenue report generated — download it as PDF from the top of the page.")}
  else if(kind==="room-filter"){state.roomFilter={area:val("rmarea"),budget:val("rmbudget"),type:val("rmtype")};render()}
  else if(kind==="roommate-profile"){
-  if(!requireRoles(["student"],"add a roommate profile","a Student"))return;
+  if(!requireRoles(["student"],"post your roommate need","a Student"))return;
   var ownRm=state.roommates.find(function(r){return r.mine});
+  var rmPhoto=state.roommateImg||(ownRm?ownRm.photo:"")||state.profile.avatar||"";
+  var rmVals={photo:rmPhoto,budget:val("rm-budget"),area:val("rm-area"),type:val("rm-type"),moveIn:val("rm-move"),
+   need:parseInt(val("rm-need"),10)||0,study:val("rm-study"),clean:val("rm-clean"),smoke:val("rm-smoke"),about:val("rm-about")};
+  if(!showFieldErrors(validateRoommateForm(rmVals)))return;
+  clearFieldErrors();
   var rmData={name:PEOPLE.student.name,initials:PEOPLE.student.initials,verified:PEOPLE.student.badge==="Verified student",
-   budget:val("rm-budget"),area:val("rm-area"),type:val("rm-type"),moveIn:val("rm-move")||"Flexible",
-   need:parseInt(val("rm-need"),10)||1,study:val("rm-study"),clean:val("rm-clean"),smoke:val("rm-smoke"),about:val("rm-about"),mine:true};
+   photo:rmPhoto,avatar:state.profile.avatar||"",status:"Pending",reason:"",
+   budget:rmVals.budget,area:rmVals.area,type:rmVals.type,
+   moveIn:new Date(rmVals.moveIn).toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric"}),moveInRaw:rmVals.moveIn,
+   need:rmVals.need,study:rmVals.study,clean:rmVals.clean,smoke:rmVals.smoke,about:rmVals.about,mine:true};
   if(ownRm)Object.assign(ownRm,rmData);else state.roommates.unshift(Object.assign({id:Date.now()},rmData));
-  render();toast("Roommate profile saved.")}
+  state.roommateImg="";
+  notify("admin","🧑‍🤝‍🧑","Roommate post approval",PEOPLE.student.name+" (Student) posted a roommate need for owner approval.","admin-verify");
+  render();toast("Sent for owner approval. It will show after the owner approves.")}
+ else if(kind==="roommate-reject"){
+  if(state.role!=="admin"){toast("Only the site owner can reject roommate posts.");return}
+  var rmRej=state.roommates.find(function(x){return idEq(x.id,f.dataset.id)});
+  var rmReason=val("rm-reject-reason");
+  if(!rmReason){fieldError("rm-reject-reason","Write a rejection reason — the student will see it.");return}
+  if(rmRej){rmRej.status="Rejected";rmRej.reason=rmReason;
+   notify("student","🧑‍🤝‍🧑","Roommate post rejected","Your roommate post was not approved. Reason: "+rmReason,"roommates",rmRej.name);
+   state.activity.unshift("Admin rejected roommate post: "+rmRej.name)}
+  closeModal();render();toast("Roommate post rejected — the student was notified with your reason.")}
 });
 var exploreSearchTimer=null;
 document.addEventListener("input",function(e){
@@ -2444,7 +2559,10 @@ document.addEventListener("change",function(e){
  if(e.target.type!=="file"||!file)return;
  if(e.target.id==="upload-prop"){readRentalImage(file,function(src){if(src){state.propImg=src;render();toast("Photo added — preview is shown in the form.")}});return}
  if(e.target.id==="upload-maint"){readRentalImage(file,function(src){if(src){state.maintImg=src;state.maintImgName=file.name;render();toast("Photo attached: "+file.name)}});return}
- if(e.target.id==="upload-avatar"){readRentalImage(file,function(src){if(src){state.profile.avatar=src;render();toast("Profile photo updated.")}});return}
+ if(e.target.id==="upload-roommate"){readRentalImage(file,function(src){if(src){state.roommateImg=src;render();toast("Picture added — preview is shown in the form.")}});return}
+ if(e.target.id==="upload-avatar"){readRentalImage(file,function(src){if(!src)return;
+   if(typeof sbReady==="function"&&sbReady()&&sbUser){sbSaveAvatar(src);return}
+   state.profile.avatar=src;syncSession();render();toast("Profile photo saved.")});return}
  toast("Image added: "+file.name);
 });
 document.addEventListener("keydown",function(e){
@@ -2547,7 +2665,7 @@ function sbMapProperty(row,index){
  var c={lat:parseFloat(row.lat),lng:parseFloat(row.lng)};
  if(!isFinite(c.lat)||!isFinite(c.lng))c=AREA_COORDS[row.area]||UIU_COORDS;
  var photos=Array.isArray(row.photos)&&row.photos.length?row.photos:[IMGS.single];
- return {id:row.id,backendId:row.id,createdAt:row.created_at||"",showPhone:row._showPhone!==false,ownerId:row.owner_id||"",ownerEmail:row.owner_id||"",
+ return {id:row.id,backendId:row.id,createdAt:row.created_at||"",showPhone:row._showPhone!==false,ownerAvatar:row._ownerAvatar||"",ownerId:row.owner_id||"",ownerEmail:row.owner_id||"",
   name:row.title||"Rental near UIU",cat:row.type||"Single room",area:row.area||"Bashundhara R/A",
   address:row.address||"",price:Number(row.rent)||0,deposit:Number(row.deposit)||0,extra:row.extra||"—",
   lat:c.lat,lng:c.lng,dist:Math.round(haversineKm(UIU_COORDS.lat,UIU_COORDS.lng,c.lat,c.lng)*10)/10,
@@ -2567,11 +2685,11 @@ function sbFetchProperties(){
   if(res.error)throw res.error;
   var rows=res.data||[];
   var ownerIds=[];rows.forEach(function(r){if(r.owner_id&&ownerIds.indexOf(r.owner_id)<0)ownerIds.push(r.owner_id)});
-  var profP=ownerIds.length?sb.from("public_profiles").select("id,show_phone,show_email").in("id",ownerIds)
+  var profP=ownerIds.length?sb.from("public_profiles").select("id,show_phone,show_email,avatar_url").in("id",ownerIds)
    .then(function(pr){var m={};(pr.data||[]).forEach(function(p){m[p.id]=p});return m},function(){return {}})
    :Promise.resolve({});
   return profP.then(function(pmap){
-   rows.forEach(function(r){var p=pmap[r.owner_id];r._showPhone=p?p.show_phone!==false:true});
+   rows.forEach(function(r){var p=pmap[r.owner_id];r._showPhone=p?p.show_phone!==false:true;r._ownerAvatar=p?p.avatar_url||"":""});
    var keep=LISTINGS.filter(function(l){return l.backendId&&l.status!=="Published"});
    LISTINGS=rows.map(sbMapProperty).concat(keep);
    state.sbLoading=false;state.sbError="";
@@ -2626,7 +2744,7 @@ function sbLoadProfile(user,restore,expect){
    phone:sbProfile.phone||"",sid:sbProfile.student_id||"",saved:[],alerts:[],
    profile:{phone:sbProfile.phone||"",area:sbProfile.area||"Bashundhara R/A",bio:sbProfile.bio||"",avatar:sbProfile.avatar_url||"",showPhone:!!sbProfile.show_phone,showEmail:sbProfile.show_email!==false}};
   state.accounts[user.email]=acc;
-  if(role==="admin"){state.role="admin";state.currentEmail=user.email;PEOPLE.admin={name:acc.name,initials:initials(acc.name),role:"Admin",badge:"Administrator"}}
+  if(role==="admin"){state.role="admin";state.currentEmail=user.email;state.profile=JSON.parse(JSON.stringify(acc.profile));PEOPLE.admin={name:acc.name,initials:initials(acc.name),role:"Admin",badge:"Administrator"}}
   else startSession(role,user.email,acc);
   state.convs=[];state.maint=[];state.payments=[];state.reports=[];state.feedback=[];state.offers=[];state.activity=[];
   if(role==="admin"){state.pendingLandlords=[];state.pendingTenants=[]}
@@ -2709,6 +2827,23 @@ function sbUploadPhoto(dataUrl,bucket){
    return (pub&&pub.data&&pub.data.publicUrl)||path;
   }
   return path;
+ });
+}
+function sbSaveAvatar(dataUrl){
+ var prev=state.profile.avatar||"";
+ state.profile.avatar=dataUrl;render();toast("Uploading profile picture…");
+ return sbUploadPhoto(dataUrl,"property-photos").then(function(url){
+  if(!url)throw new Error("Upload failed.");
+  return sb.from("profiles").update({avatar_url:url}).eq("id",sbUser.id)
+   .then(function(res){if(res.error)throw res.error;return url});
+ }).then(function(url){
+  state.profile.avatar=url;
+  if(sbProfile)sbProfile.avatar_url=url;
+  if(sbProfiles[sbUser.id])sbProfiles[sbUser.id].avatar=url;
+  syncSession();render();toast("Profile picture saved.");
+ }).catch(function(err){
+  state.profile.avatar=prev;render();
+  sbError(err,"Could not save profile picture. Please try again.");
  });
 }
 function sbVal(id){var el=document.getElementById(id);return el?el.value.trim():""}
@@ -2944,16 +3079,16 @@ document.addEventListener("submit",function(e){
 var sbProfiles={},sbAdminCounts=null,sbPublicLoaded=false;
 function sbNumId(uuid){return uuid} /* legacy: IDs are UUID strings now */
 function sbDate(ts){return ts?new Date(ts).toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric"}):""}
-function sbProfileOf(id){return sbProfiles[id]||{name:"UIU Rent user",role:"student",verified:false}}
+function sbProfileOf(id){return sbProfiles[id]||{name:"UIU Rent user",role:"student",verified:false,avatar:""}}
 function sbRoleLabel(role){return role==="admin"?"Admin":role==="landlord"?"Property Owner":"Student"}
 function sbFetchProfiles(){
  if(!sb)return Promise.resolve();
  var isAdmin=sbProfile&&sbProfile.role==="admin";
- var src=isAdmin?sb.from("profiles").select("id,name,role,verification_status,area,phone,student_id,ownership_info,created_at")
+ var src=isAdmin?sb.from("profiles").select("id,name,role,verification_status,area,phone,student_id,ownership_info,avatar_url,created_at")
   :sb.from("public_profiles").select("id,name,role,verification_status,area,avatar_url,show_phone,show_email,created_at");
  return src.then(function(res){
   if(res.error||!res.data)return;
-  res.data.forEach(function(p){sbProfiles[p.id]={name:p.name||"UIU Rent user",role:p.role,verified:p.verification_status==="verified",area:p.area||"",phone:p.phone||"",sid:p.student_id||"",own:p.ownership_info||"",vstatus:p.verification_status}});
+  res.data.forEach(function(p){sbProfiles[p.id]={name:p.name||"UIU Rent user",role:p.role,verified:p.verification_status==="verified",area:p.area||"",phone:p.phone||"",sid:p.student_id||"",own:p.ownership_info||"",vstatus:p.verification_status,avatar:p.avatar_url||""}});
   if(sbProfile&&sbProfile.role==="admin"){
    sbAdminCounts={students:res.data.filter(function(p){return p.role==="student"}).length,
     landlords:res.data.filter(function(p){return p.role==="landlord"}).length,
@@ -2978,11 +3113,11 @@ function sbFetchCommunity(){
   state.posts=(rs[0].data||[]).map(function(p){
    var author=sbProfileOf(p.author_id),pl=likes.filter(function(x){return x.post_id===p.id});
    return{id:p.id,backendId:p.id,authorId:p.author_id,author:author.name,initials:initials(author.name),
-    authorRole:sbRoleLabel(author.role),verified:author.verified,type:p.type||"General discussion",
+    authorRole:sbRoleLabel(author.role),verified:author.verified,avatar:author.avatar||"",type:p.type||"General discussion",
     time:sbDate(p.created_at),text:p.body+(p.area?" ("+p.area+")":""),
     likes:pl.length,liked:!!(sbUser&&pl.some(function(x){return x.user_id===sbUser.id})),
     comments:comments.filter(function(c){return c.post_id===p.id}).map(function(c){
-     var ca=sbProfileOf(c.author_id);return{who:ca.name,role:sbRoleLabel(ca.role),text:c.body}}),
+     var ca=sbProfileOf(c.author_id);return{who:ca.name,role:sbRoleLabel(ca.role),text:c.body,avatar:ca.avatar||"",mine:!!(sbUser&&c.author_id===sbUser.id)}}),
     mine:!!(sbUser&&p.author_id===sbUser.id)};
   });
   if(state.view==="community"||state.view==="admin-moderate")render();
@@ -2995,11 +3130,16 @@ function sbFetchRoommates(){
   state.roommates=(res.data||[]).map(function(r){
    var p=sbProfileOf(r.student_id);
    return{id:r.id,backendId:r.id,studentId:r.student_id,name:p.name,initials:initials(p.name),verified:p.verified,
-    budget:r.budget||"—",area:r.area||"Near UIU",type:r.type||"Shared",moveIn:r.move_in||"Flexible",
+    photo:r.photo_url||"",avatar:p.avatar||"",
+    status:r.status==="pending"?"Pending":r.status==="rejected"?"Rejected":"Approved",
+    reason:r.rejection_reason||"",
+    budget:r.budget||"—",area:r.area||"Near UIU",type:r.type||"Shared",
+    moveIn:r.move_in?(/\d{4}-\d{2}-\d{2}/.test(r.move_in)?sbDate(r.move_in):r.move_in):"Flexible",
+    moveInRaw:r.move_in||"",
     need:r.roommates_needed||1,study:r.study_routine||"—",clean:r.cleanliness||"—",smoke:r.smoking||"Non-smoker",
     about:r.about||"",mine:!!(sbUser&&r.student_id===sbUser.id)};
   });
-  if(state.view==="roommates")render();
+  if(state.view==="roommates"||state.view.indexOf("admin")===0)render();
  }).catch(function(){state.roommates=[];if(state.view==="roommates")render()});
 }
 function sbFetchWanted(){
@@ -3008,7 +3148,7 @@ function sbFetchWanted(){
   if(res.error)throw res.error;
   state.wanted=(res.data||[]).map(function(w){
    var p=sbProfileOf(w.student_id);
-   return{id:w.id,backendId:w.id,authorId:w.student_id,author:p.name,initials:initials(p.name),verified:p.verified,
+   return{id:w.id,backendId:w.id,authorId:w.student_id,author:p.name,initials:initials(p.name),verified:p.verified,avatar:p.avatar||"",
     title:w.title,budget:w.budget||"—",area:w.area||"Near UIU",type:w.type||"Shared",moveIn:w.move_in||"Flexible",
     need:w.roommates_needed||0,prefs:w.preferences||"",
     status:w.status==="closed"?"Closed":w.status==="paused"?"Paused":"Open",
@@ -3023,7 +3163,7 @@ function sbFetchRatings(){
   if(res.error)throw res.error;
   state.ratings=(res.data||[]).map(function(r){
    var l=LISTINGS.find(function(x){return x.backendId===r.property_id});
-   return{id:r.id,backendId:r.id,listingId:c.property_id||0,user:sbProfileOf(r.from_user).name,
+   return{id:r.id,backendId:r.id,listingId:r.property_id||0,user:sbProfileOf(r.from_user).name,
     property:r.property_stars,owner:r.owner_stars,comment:r.comment||"",time:sbDate(r.created_at)};
   });
   if(["home","explore","detail","admin-feedback"].indexOf(state.view)>-1)render();
@@ -3049,7 +3189,7 @@ function sbFetchConversations(){
      var l=LISTINGS.find(function(x){return x.backendId===c.property_id});
      var cm=msgs.filter(function(m){return m.conversation_id===c.id});
      return{id:c.id,backendId:c.id,studentId:c.student_id,landlordId:c.landlord_id,
-      userName:student.name,ownerName:landlord.name,
+      userName:student.name,ownerName:landlord.name,studentAvatar:student.avatar||"",ownerAvatar:landlord.avatar||"",
       context:c.context||(l?l.name+" · Property Owner: "+landlord.name:"UIU Rent chat"),
       listingId:c.property_id||0,
       msgs:cm.map(function(m){var fromStudent=m.sender_id===c.student_id;
@@ -3100,7 +3240,7 @@ function sbFetchPayments(){
    var l=LISTINGS.find(function(y){return y.backendId===x.property_id});
    var app=state.applications.find(function(a){return a.backendId===x.application_id})||
     state.applications.find(function(a){return l&&idEq(a.listingId,l.id)});
-   return{id:x.id,backendId:x.id,appId:x.application_id||(app?app.id:0),listingId:c.property_id||0,
+   return{id:x.id,backendId:x.id,appId:x.application_id||(app?app.id:0),listingId:x.property_id||0,
     ownerEmail:x.owner_id||"",tenant:sbProfileOf(x.student_id).name,
     landlord:l?l.landlord:sbProfileOf(x.owner_id).name,property:l?l.name:"Rental",
     month:monthLabel(x.month||""),amount:Number(x.amount)||0,method:x.method||"",ref:x.reference||"",
@@ -3227,15 +3367,41 @@ document.addEventListener("submit",function(e){
   .catch(function(err){sbError(err,"Could not update post.")});
  }
  else if(kind==="roommate-profile"){
-  if(!requireRoles(["student"],"add a roommate profile","a Student")){sbStop(e);return}
+  if(!requireRoles(["student"],"post your roommate need","a Student")){sbStop(e);return}
   sbStop(e);
-  sb.from("roommate_profiles").upsert({student_id:sbUser.id,budget:sbVal("rm-budget"),area:sbVal("rm-area"),
-   type:sbVal("rm-type"),move_in:sbVal("rm-move")||null,roommates_needed:parseInt(sbVal("rm-need"),10)||1,
-   study_routine:sbVal("rm-study"),cleanliness:sbVal("rm-clean"),smoking:sbVal("rm-smoke"),about:sbVal("rm-about")},
-   {onConflict:"student_id"})
-  .then(function(res){if(res.error)throw res.error;return sbFetchRoommates()})
-  .then(function(){toast("Roommate profile saved.")})
-  .catch(function(err){sbError(err,"Could not save roommate profile.")});
+  var ownSbRm=state.roommates.find(function(r){return r.mine});
+  var rmPhotoSrc=state.roommateImg||(ownSbRm?ownSbRm.photo:"")||state.profile.avatar||"";
+  var rmVals={photo:rmPhotoSrc,budget:sbVal("rm-budget"),area:sbVal("rm-area"),type:sbVal("rm-type"),
+   moveIn:sbVal("rm-move"),need:parseInt(sbVal("rm-need"),10)||0,study:sbVal("rm-study"),
+   clean:sbVal("rm-clean"),smoke:sbVal("rm-smoke"),about:sbVal("rm-about")};
+  if(!showFieldErrors(validateRoommateForm(rmVals)))return;
+  clearFieldErrors();
+  sbUploadPhoto(rmPhotoSrc,"property-photos").then(function(photoUrl){
+   return sb.from("roommate_profiles").upsert({student_id:sbUser.id,photo_url:photoUrl||null,
+    budget:rmVals.budget,area:rmVals.area,type:rmVals.type,move_in:rmVals.moveIn||null,
+    roommates_needed:rmVals.need,study_routine:rmVals.study,cleanliness:rmVals.clean,
+    smoking:rmVals.smoke,about:rmVals.about,status:"pending",
+    rejection_reason:null,reviewed_by:null,reviewed_at:null},
+    {onConflict:"student_id"});
+  }).then(function(res){if(res.error)throw res.error;state.roommateImg="";return sbFetchRoommates()})
+  .then(function(){toast("Sent for owner approval. It will show after the owner approves.")})
+  .catch(function(err){sbError(err,"Could not send roommate post for approval.")});
+ }
+ else if(kind==="roommate-reject"){
+  if(state.role!=="admin"){sbStop(e);toast("Only the site owner can reject roommate posts.");return}
+  var rmRejSb=state.roommates.find(function(x){return idEq(x.id,f.dataset.id)});
+  if(!rmRejSb||!rmRejSb.backendId)return;
+  sbStop(e);
+  var rmReasonSb=sbVal("rm-reject-reason");
+  if(!rmReasonSb){fieldError("rm-reject-reason","Write a rejection reason — the student will see it.");return}
+  sb.from("roommate_profiles").update({status:"rejected",rejection_reason:rmReasonSb})
+   .eq("id",rmRejSb.backendId).eq("status","pending").select("id")
+  .then(function(res){if(res.error)throw res.error;
+   if(!res.data||!res.data.length){toast("This roommate post was already decided.");closeModal();return sbFetchRoommates()}
+   sbNotify(rmRejSb.studentId,"Roommate post rejected","Your roommate post was not approved. Reason: "+rmReasonSb);
+   closeModal();return sbFetchRoommates()})
+  .then(function(){toast("Roommate post rejected — the student was notified with your reason.")})
+  .catch(function(err){sbError(err,"Could not reject roommate post.")});
  }
  else if(kind==="new-wanted"){
   if(!requireRoles(["student"],"post accommodation wanted","a Student")){sbStop(e);return}
@@ -3351,14 +3517,15 @@ document.addEventListener("submit",function(e){
  else if(kind==="profile"){
   sbStop(e);
   if(sbVal("prname").length<3){toast("Please enter your full name.");return}
-  if(sbVal("prphone").replace(/\D/g,"").length<10){toast("Please enter a valid phone number.");return}
+  if(sbVal("prphone")&&sbVal("prphone").replace(/\D/g,"").length<10){toast("Please enter a valid phone number.");return}
   var prName=sbVal("prname"),prPhone=sbVal("prphone"),prArea=sbVal("prarea"),prBio=sbVal("prbio");
   sbUploadPhoto(state.profile.avatar,"property-photos").then(function(avatarUrl){
    var payload={name:prName,phone:prPhone,area:prArea,bio:prBio,
     show_phone:!!state.profile.showPhone,show_email:state.profile.showEmail!==false};
-   if(avatarUrl)payload.avatar_url=avatarUrl;
+   payload.avatar_url=avatarUrl||null;
    return sb.from("profiles").update(payload).eq("id",sbUser.id);
   }).then(function(res){if(res.error)throw res.error;
+   if(sbProfiles[sbUser.id])sbProfiles[sbUser.id].avatar=state.profile.avatar||"";
    return sbLoadProfile(sbUser,true)})
   .then(function(){toast("Profile updated successfully.")})
   .catch(function(err){sbError(err,"Could not update profile.")});
@@ -3367,7 +3534,7 @@ document.addEventListener("submit",function(e){
 /* ---- backend click actions ---- */
 document.addEventListener("click",function(e){
  if(!sbReady()||!sbUser)return;
- var t=e.target.closest&&e.target.closest("[data-like],[data-delete-post],[data-room-request],[data-roommate-delete],[data-wanted-toggle],[data-wanted-close],[data-wanted-delete],[data-offer-accept],[data-offer-reject],[data-conv],[data-maint-status],[data-report-resolve],[data-report-dismiss],[data-feedback-remove],[data-rating-remove],[data-approve-landlord],[data-reject-landlord],[data-approve-tenant],[data-reject-tenant],[data-listing-status],[data-confirm-delete],[data-action='message-owner'],[data-action='book-viewing'],[data-action='read-all']");
+ var t=e.target.closest&&e.target.closest("[data-like],[data-delete-post],[data-room-request],[data-roommate-delete],[data-roommate-approve],[data-roommate-reject],[data-wanted-toggle],[data-wanted-close],[data-wanted-delete],[data-offer-accept],[data-offer-reject],[data-conv],[data-maint-status],[data-report-resolve],[data-report-dismiss],[data-feedback-remove],[data-rating-remove],[data-approve-landlord],[data-reject-landlord],[data-approve-tenant],[data-reject-tenant],[data-listing-status],[data-confirm-delete],[data-action='message-owner'],[data-action='book-viewing'],[data-action='read-all']");
  if(!t)return;
  var d=t.dataset;
  function done(msg,fn){return function(res){if(res&&res.error){sbError(res.error,"Backend request failed.");return}if(fn)fn();if(msg)toast(msg)}}
@@ -3387,9 +3554,25 @@ document.addEventListener("click",function(e){
   sb.from("community_posts").delete().eq("id",dp.backendId)
   .then(done("Post removed.",function(){sbFetchCommunity()}));
  }
+ else if(d.roommateApprove||d.roommateReject){
+  var rmPostSb=state.roommates.find(function(x){return idEq(x.id,d.roommateApprove||d.roommateReject)});
+  if(!rmPostSb||!rmPostSb.backendId)return;
+  sbStop(e);
+  if(state.role!=="admin"){toast("Only the site owner can approve roommate posts.");return}
+  if(d.roommateReject){rejectRoommateModal(rmPostSb.id);return}
+  sb.from("roommate_profiles").update({status:"approved",rejection_reason:null})
+   .eq("id",rmPostSb.backendId).eq("status","pending").select("id")
+  .then(function(res){if(res.error)throw res.error;
+   if(!res.data||!res.data.length){toast("This roommate post was already decided.");return sbFetchRoommates()}
+   sbNotify(rmPostSb.studentId,"Roommate post approved","Your roommate post was approved by the owner and is now visible to other students.");
+   return sbFetchRoommates()})
+  .then(function(){toast(rmPostSb.name+"'s roommate post approved — now visible to students.")})
+  .catch(function(err){sbError(err,"Could not approve roommate post.")});
+ }
  else if(d.roomRequest){
   var rm=state.roommates.find(function(x){return idEq(x.id,d.roomRequest)});
   if(!rm||!rm.backendId)return;
+  if(roommateStatus(rm)!=="Approved"){sbStop(e);toast("This roommate post is not approved yet.");return}
   if(!requireRoles(["student"],"send roommate requests","a Student")){sbStop(e);return}
   if(rm.mine){sbStop(e);toast("That is your own roommate profile.");return}
   sbStop(e);
@@ -3406,7 +3589,7 @@ document.addEventListener("click",function(e){
   if(!rd||!rd.backendId)return;
   sbStop(e);
   sb.from("roommate_profiles").delete().eq("id",rd.backendId)
-  .then(done("Roommate profile deleted.",function(){sbFetchRoommates()}));
+  .then(done("Roommate post deleted.",function(){state.roommateImg="";sbFetchRoommates()}));
  }
  else if(d.wantedToggle||d.wantedClose||d.wantedDelete){
   var w=state.wanted.find(function(x){return idEq(x.id,(d.wantedToggle||d.wantedClose||d.wantedDelete))});
@@ -3598,10 +3781,14 @@ document.addEventListener("click",function(e){
   else sbInit();
   return}
  if(d.action==="detail-map"){sbStop(e);state.mapSel=state.detailId;go("map");return}
- if(d.action==="remove-avatar"){sbStop(e);state.profile.avatar="";render();
+ if(d.action==="remove-avatar"){sbStop(e);var prevAvatar=state.profile.avatar||"";state.profile.avatar="";render();
   if(sbReady()&&sbUser)sb.from("profiles").update({avatar_url:null}).eq("id",sbUser.id)
-   .then(function(res){toast(res.error?"Could not remove photo.":"Profile photo removed.")});
-  else toast("Profile photo removed.");return}
+   .then(function(res){
+    if(res.error){state.profile.avatar=prevAvatar;render();sbError(res.error,"Could not remove profile picture.")}
+    else{if(sbProfile)sbProfile.avatar_url=null;
+     if(sbProfiles[sbUser.id])sbProfiles[sbUser.id].avatar="";
+     syncSession();toast("Profile picture removed.")}});
+  else{syncSession();toast("Profile picture removed.")}return}
  if(!sbReady()||!sbUser)return;
  if(d.cancelApp){
   var app=state.applications.find(function(a){return idEq(a.id,d.cancelApp)});

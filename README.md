@@ -15,14 +15,19 @@ Live site: https://mainuddinshakib05-png.github.io/UIU-Rental-System-/
 - **Student:** register/login, clean empty dashboard, saved rentals + alerts,
   applications (Pending/Approved/Rejected), Post Your Rental with property
   pictures + a separate verification picture, My Rental Posts with
-  Pending/Accepted/Rejected and rejection reason, inbox, notifications,
-  profile, maintenance, simulated rent payment + receipt PDF.
+  Pending/Accepted/Rejected and rejection reason, **Post your roommate
+  need** with a required picture + budget/area/type/move-in/habits —
+  the post stays **Pending owner approval** (invisible to others) until
+  the owner approves it, rejection shows the owner's reason, and editing
+  sends it back for re-approval — inbox, notifications, profile,
+  maintenance, simulated rent payment + receipt PDF.
 - **Property Owner (Landlord):** register/login, clean empty dashboard until
   verified, add/edit/delete properties (with optional latitude/longitude map
   pin), review applications to own properties only, tenants & rent tracking,
   rental verification requests, area insights.
-- **Admin / Owner:** approvals, reports/moderation, feedback, occupancy &
-  revenue reports. Owner login is **only for the site owner** (admin role):
+- **Admin / Owner:** approvals (including **roommate post approvals** —
+  approve, or reject with a required reason; the student is notified),
+  reports/moderation, feedback, occupancy & revenue reports. Owner login is **only for the site owner** (admin role):
   Student and Landlord accounts are rejected on the Owner tab, each role
   must use its own tab, and nobody can register as Owner. In demo mode this
   is labelled **Admin (demo)**; with the backend connected, admin is a real
@@ -100,12 +105,22 @@ With the backend configured: real sign-up/login/password-reset email,
 profiles, published properties from the database, landlord property
 insert/update/delete + admin approval, applications + owner approval, saved
 rentals, student rental posts + review, conversations/messages with
-mark-read, notifications, community posts/comments/likes, roommate profiles
-+ requests, wanted posts + owner offers, reports + admin moderation,
+mark-read, notifications, community posts/comments/likes, owner-approved
+roommate posts (picture in storage, pending/approved/rejected in the
+database, requests only to approved posts) + roommate requests, wanted
+posts + owner offers, reports + admin moderation,
 maintenance requests + owner replies/status, property/owner ratings,
 feedback, admin user verification, and photo uploads to storage. Demo
 buttons are hidden, and community/roommates/wanted start empty with honest
 "No posts yet" states until real users post.
+
+Every user (student, landlord, owner/admin) can edit their profile and
+add/change/remove their **profile picture**: it uploads to the
+`property-photos` storage bucket in the user's own folder, saves to
+`profiles.avatar_url`, and shows on the profile page, header/sidebar,
+community posts/comments, roommate cards (a roommate post picture defaults
+to the profile picture) and inbox conversations. In demo mode the same
+flow works locally in the browser.
 
 Payments are the one simulated piece: starting a bKash/Nagad/bank/cash rent
 payment records a **pending** payment row (visible to the student, owner and
